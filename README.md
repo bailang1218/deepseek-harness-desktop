@@ -50,9 +50,36 @@ pnpm dsh web
 
 ## Community and support
 
-- Feel free to submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
-- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/Ycq5dCaS4">DeepSeek Harness Discord community</a>.
+- For desktop installation, startup, or update problems, open an issue in [this repository](https://github.com/bailang1218/deepseek-harness-desktop/issues) and include the Windows version, app version, and diagnostics.
+- For Harness core usage and feature discussions, use the [upstream GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
+- When publishing a plugin, add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic so other users can find it.
+- For real-time chat, join the [Discord community](https://discord.gg/Ycq5dCaS4). Chinese-speaking users can also join the WeCom group below.
+
+### Chinese community
+
+Complete the [join request form](https://trtgsjkv6r.feishu.cn/share/base/form/shrcnIt5twSVdLGD52KJBckGCgg) and add the WeCom assistant. After approval, the assistant will send a group invitation. Follow the official WeChat account for project updates.
+
+<details>
+<summary>Show the WeCom assistant, join request, and official WeChat account QR codes</summary>
+
+<table>
+  <thead>
+    <tr>
+      <th align="center">WeCom assistant</th>
+      <th align="center">Join request</th>
+      <th align="center">Official WeChat account</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><img src="assets/community-wecom-assistant.png" alt="DeepSeek Harness WeCom assistant QR code" width="180" height="180"></td>
+      <td align="center"><a href="https://trtgsjkv6r.feishu.cn/share/base/form/shrcnIt5twSVdLGD52KJBckGCgg"><img src="assets/community-wecom-survey.png" alt="DeepSeek Harness join request QR code" width="180" height="180"></a></td>
+      <td align="center"><img src="assets/community-wechat-official-account.png" alt="DeepSeek Harness official WeChat account QR code" width="180" height="180"></td>
+    </tr>
+  </tbody>
+</table>
+
+</details>
 
 ## Contributing
 
