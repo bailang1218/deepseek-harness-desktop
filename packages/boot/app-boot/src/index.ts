@@ -38,6 +38,7 @@ export {
   PROFILE_TEMPLATES,
   PROFILES_DIR,
   readProfileManifest,
+  registerInstallationModuleFallback,
   resolveBundleDir,
   resolveProfileDir,
   writeProfileManifest,

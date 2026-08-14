@@ -4,6 +4,8 @@
 
 DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
 
+> 本仓库的 Tauri 桌面安装包是社区维护的 MIT 许可分支，并非 DeepSeek AI 官方签名发行版。Harness 核心仍来自上游项目；桌面封装、安装器和相关支持由本仓库维护。
+
 它采用**一切皆插件**的架构，并由 [Cordis](https://github.com/cordiverse/cordis) 驱动，其设计参见论文 [_A Programming Paradigm for Spatiotemporal Composability_](https://github.com/cordiverse/paper)。
 
 ## 开发者预览
@@ -11,6 +13,18 @@ DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的�
 DeepSeek Harness 目前处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
 
 ## 运行
+
+### Windows 桌面版（社区分发）
+
+本分支提供自包含的 Tauri 桌面载体和 Windows x64 MSI。安装包内置 Node.js、pnpm、Harness Web/CLI 生产运行时以及 WebView2 离线安装程序；接收方不需要预装 Node.js、pnpm、Rust 或 Git。
+
+从 [GitHub Releases](https://github.com/bailang1218/deepseek-harness-desktop/releases) 下载与系统匹配的安装包。Windows x64 用户选择 `DeepSeek-Harness-Desktop-0.1.9-x64-zh-CN.msi`（中文安装器）或 `DeepSeek-Harness-Desktop-0.1.9-x64-en-US.msi`（英文安装器），并使用同一 Release 中的 `SHA256SUMS.txt` 校验下载。
+
+内置 Node.js 24 决定了 Windows 最低支持边界：x64 发行版面向 Windows 10 / Windows Server 2016 及以上版本。Windows 11 x64 已完成本机验收；Windows 10 x64 属于支持目标，但仍需独立干净电脑复验。Windows ARM64 必须使用单独构建的 MSI，在 ARM 真机验收记录完成前仍标为预览目标。
+
+每个版本与架构第一次启动时，应用会把内置运行时发布到 `%LOCALAPPDATA%\\com.deepseek.harness.desktop\\runtime`。在开启 Defender 与第三方安全软件的电脑上，首次准备三万多个实体文件可能需要约两分钟；这是一次性初始化，之后会复用带原子就绪标记的版本目录。若初始化失败，启动页提供“重试初始化”“复制诊断信息”和“打开诊断目录”，不会要求用户寻找黑色 CMD 窗口。
+
+桌面端仍然使用 Harness 的 profile、patch、插件、skills、会话和工程目录，不会把 Harness 编译成不可扩展的单体程序。更多说明、源码构建命令和已知分发边界见[桌面端文档](apps/desktop/README.md)。当前 Windows x64 MSI 已做本机冷启动、热启动、Web HTTP、CLI/TUI、内置 pnpm 与进程清理验收；macOS、Linux 与 ARM64 由原生 CI 矩阵构建，在对应平台实测完成前不标为稳定发布。
 
 ### 通过 `npm` 运行
 

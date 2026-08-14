@@ -16,17 +16,18 @@
  * first from the dsh installation (the launcher's own package), then from the
  * profile directory. The Loader's `baseUrl` is the profile directory, whose
  * `node_modules` pnpm manages for out-of-tree plugins, while the maintained
- * flat fallback directory `$DSH_HOME/profiles/node_modules` (one symlink per
- * package the installation's app and bundles depend on) makes every in-box
- * plugin Node-resolvable from any profile through the ordinary parent-walk.
+ * the launcher registers an ESM fallback to the physical dsh installation.
+ * Normal profile-local resolution stays first, so out-of-tree plugins remain
+ * extensible without creating Windows junctions under the Harness home.
  * @module @deepseek-ai/dsh-app-boot/profile
  */
 
-import { createRequire } from 'node:module'
+import { createRequire, registerHooks, type ModuleHooks } from 'node:module'
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -114,6 +115,7 @@ export function resolveProfileDir(name: string, home: string = resolveDshHome())
 export const PROFILE_TEMPLATES: Record<string, readonly string[]> = {
   web: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'],
   headless: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'],
+  tui: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-tui'],
 }
 
 /** Installation-owned bundle tuples normalized to the shipped template. */
@@ -130,11 +132,10 @@ const PROFILE_PATCH_TEMPLATE = `# Your patch layer for this dsh profile, applied
 []
 `
 
-// The hoisted linker gives out-of-tree plugins a flat node_modules whose
-// missing peers (cordis and friends) fall through to the healed
-// profiles/node_modules installation fallback, so every plugin shares the
-// installation's single cordis instance instead of a duplicate. pnpm ≥10
-// reads its settings from pnpm-workspace.yaml, not .npmrc.
+// The hoisted linker gives out-of-tree plugins a flat node_modules. Missing
+// in-box peers (cordis and friends) fall through to the launcher's physical
+// installation resolver, so every plugin shares the installed instances
+// without a junction tree. pnpm ≥10 reads this from pnpm-workspace.yaml.
 const PROFILE_PNPM_WORKSPACE = `packages:
   - .
 
@@ -327,6 +328,55 @@ function packageDirFromAnchor(anchor: string, packageName: string): string | und
     if (existsSync(join(candidate, 'package.json'))) return candidate
   }
   return undefined
+}
+
+/** Return an npm package root for a bare specifier; paths and builtins have none. */
+function packageRootOf(specifier: string): string | undefined {
+  if (specifier === '' || specifier.startsWith('.') || specifier.startsWith('/')
+    || specifier.startsWith('#') || specifier.includes(':') || specifier.startsWith('\\')) return undefined
+  const parts = specifier.split('/')
+  if (specifier.startsWith('@')) return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : undefined
+  return parts[0]
+}
+
+/** Whether Node reported a package-resolution miss eligible for fallback. */
+function isModuleNotFound(error: unknown): boolean {
+  return error instanceof Error
+    && ((error as NodeJS.ErrnoException).code === 'ERR_MODULE_NOT_FOUND'
+      || (error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND')
+}
+
+/**
+ * Register an ESM fallback from any profile/plugin import to the physical dsh
+ * installation. Normal Node resolution always runs first: profile-installed
+ * packages and their private dependencies therefore retain priority. Only a
+ * missing bare package that is actually shipped by this installation retries
+ * there. This removes the need for `$DSH_HOME/profiles/node_modules` junctions.
+ *
+ * @param installAnchor - package.json of the running dsh installation.
+ * @returns a deregistration handle retained for the invocation lifetime.
+ */
+export function registerInstallationModuleFallback(installAnchor: string): ModuleHooks {
+  const installParentURL = pathToFileURL(installAnchor).href
+  const installed = new Map<string, boolean>()
+  const isInstalled = (packageRoot: string): boolean => {
+    const cached = installed.get(packageRoot)
+    if (cached !== undefined) return cached
+    const present = packageDirFromAnchor(installAnchor, packageRoot) !== undefined
+    installed.set(packageRoot, present)
+    return present
+  }
+  return registerHooks({
+    resolve(specifier, context, nextResolve) {
+      try {
+        return nextResolve(specifier, context)
+      } catch (error) {
+        const packageRoot = packageRootOf(specifier)
+        if (!isModuleNotFound(error) || packageRoot === undefined || !isInstalled(packageRoot)) throw error
+        return nextResolve(specifier, { ...context, parentURL: installParentURL })
+      }
+    },
+  })
 }
 
 /**

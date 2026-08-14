@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>DeepSeek Harness</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="ambient-orbs" aria-hidden="true">
+      <span class="ambient-orb ambient-orb-one"></span>
+      <span class="ambient-orb ambient-orb-two"></span>
+    </div>
+    <main class="startup-card" aria-live="polite">
+      <div class="brand-mark" aria-hidden="true">DS</div>
+      <h1>DeepSeek Harness</h1>
+      <p id="status-zh">正在检测 Windows 环境…</p>
+      <p id="status-en" lang="en">Checking the Windows environment…</p>
+      <progress
+        id="progress"
+        class="progress"
+        value="1"
+        max="100"
+        aria-label="启动环境准备进度"
+        aria-valuemin="1"
+        aria-valuemax="100"
+        aria-valuenow="1"
+        aria-valuetext="1%，正在检测 Windows 环境"
+      >1%</progress>
+      <div id="progress-value" class="progress-value">1%</div>
+      <ol class="stages" aria-label="环境准备阶段">
+        <li data-threshold="28">环境检测</li>
+        <li data-threshold="72">运行时安装/修复</li>
+        <li data-threshold="84">系统适配</li>
+        <li data-threshold="100">服务验证</li>
+      </ol>
+      <pre id="details" hidden></pre>
+      <section id="recovery" class="recovery" hidden aria-label="启动恢复选项">
+        <p id="recovery-guidance" class="recovery-guidance"></p>
+        <div class="recovery-actions">
+          <a class="action action-primary" href="dsh-action://retry">重试初始化</a>
+          <button id="copy-diagnostics" class="action" type="button">复制诊断信息</button>
+          <a class="action" href="dsh-action://diagnostics">打开诊断目录</a>
+          <a class="action action-quiet" href="dsh-action://quit">退出</a>
+        </div>
+        <p id="recovery-feedback" class="recovery-feedback" aria-live="polite"></p>
+      </section>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

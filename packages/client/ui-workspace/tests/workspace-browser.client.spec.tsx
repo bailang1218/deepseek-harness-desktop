@@ -14,7 +14,11 @@ import { WorkspaceBrowser } from '../src/client/WorkspaceBrowser.tsx'
 import { zh } from '../src/client/locales.ts'
 
 afterEach(cleanup)
-beforeEach(() => { localStorage.clear(); createWorkspaceViewStore().create().actions.setOrderBy('manual') })
+beforeEach(() => {
+  localStorage.clear()
+  window.history.replaceState({}, '', '/')
+  createWorkspaceViewStore().create().actions.setOrderBy('manual')
+})
 
 // The seat's key domain is workspace ∪ common; the stub mirrors the real
 // lookup chain (namespace, then common vocabulary, then the key).
@@ -95,6 +99,16 @@ function rerender(b: ReturnType<typeof mount>, overrides: Partial<WorkspaceBrows
 }
 
 describe('WorkspaceBrowser', () => {
+  it('exposes CLI mode only inside the desktop carrier', () => {
+    const browser = mount()
+    expect(screen.queryByLabelText(t('cli.open'))).toBeNull()
+    browser.view.unmount()
+
+    window.history.replaceState({}, '', '/?dsh-desktop=1')
+    mount()
+    expect(screen.getByLabelText(t('cli.open'))).toBeTruthy()
+  })
+
   it('prunes deleted Workspace view state only after the Workspace baseline is ready', async () => {
     const pending = {
       ...workspaceState([]),
@@ -666,7 +680,9 @@ describe('WorkspaceBrowser', () => {
     vi.useFakeTimers()
     try {
       const b = mount()
-      expect(screen.getByText('暂无会话')).toBeTruthy()
+      expect(screen.getByText('选择工程文件夹以开始')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: '新建或打开工程文件夹' }))
+      expect(screen.getByTestId('directory-flow')).toBeTruthy()
       b.store.actions.setGroupBy('flat')
       rerender(b, {})
       expect(screen.getByText('暂无会话')).toBeTruthy()

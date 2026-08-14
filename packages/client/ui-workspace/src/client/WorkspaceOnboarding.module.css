@@ -1,0 +1,48 @@
+.root {
+  margin: 12px 6px;
+  padding: 18px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 84%, var(--dsw-alias-state-business-primary) 16%);
+  color: var(--dsw-alias-label-primary);
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, transparent 78%, var(--dsw-alias-state-business-primary) 22%);
+}
+
+.root h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.root p,
+.root ol {
+  margin: 8px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.root ol {
+  padding-left: 20px;
+}
+
+.root li + li {
+  margin-top: 3px;
+}
+
+.action {
+  width: 100%;
+  margin-top: 16px;
+  gap: 7px;
+}

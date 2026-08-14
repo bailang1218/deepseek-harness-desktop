@@ -656,6 +656,50 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
     }
   }, 90_000)
 
+  it('runs a configured pnpm CLI with the current Node instead of relying on PATH', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-plugin-bundled-pnpm-'))
+    const toolchain = join(home, '工具 链')
+    const pnpmCli = join(toolchain, 'pnpm.mjs')
+    const invocation = join(home, 'pnpm-invocation.json')
+    try {
+      mkdirSync(toolchain, { recursive: true })
+      writeFileSync(pnpmCli, [
+        'import { writeFileSync } from \'node:fs\'',
+        'writeFileSync(process.env.DSH_TEST_PNPM_INVOCATION, JSON.stringify({ execPath: process.execPath, args: process.argv.slice(2) }))',
+      ].join('\n'))
+      const result = await runBuiltBin(['plugin', '--profile', 'bundled', 'root'], {
+        DSH_HOME: home,
+        DSH_PNPM_CLI: pnpmCli,
+        DSH_TEST_PNPM_INVOCATION: invocation,
+        PATH: '',
+      })
+      expect(result.code).toBe(0)
+      expect(result.stderr).toContain('initialized profile bundled')
+      expect(JSON.parse(readFileSync(invocation, 'utf8'))).toEqual({
+        execPath: process.execPath,
+        args: ['root'],
+      })
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a missing configured pnpm CLI before creating the profile', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'dsh-plugin-missing-pnpm-'))
+    const missing = join(home, 'missing', 'pnpm.mjs')
+    try {
+      const result = await runBuiltBin(['plugin', '--profile', 'missing-toolchain', 'root'], {
+        DSH_HOME: home,
+        DSH_PNPM_CLI: missing,
+      })
+      expect(result.code).toBe(127)
+      expect(result.stderr).toContain(`configured pnpm CLI does not exist or is not a file: ${missing}`)
+      expect(existsSync(join(home, 'profiles', 'missing-toolchain'))).toBe(false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   it('activates a dependency that gained dsh.bundle in a later update', async () => {
     // Reconcile runs against the INSTALLED state on every successful pnpm
     // run, so `update` (not only `add`) activates a package whose newer

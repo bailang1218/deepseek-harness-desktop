@@ -11,7 +11,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
   DEFAULT_PROFILE_BUNDLES,
@@ -118,18 +118,31 @@ function anchorPathSpec(argument: string, cwd: string): string {
  * @returns the pnpm exit code.
  */
 export function runPlugin(profile: string, args: readonly string[]): number {
+  const configuredPnpmCli = process.env.DSH_PNPM_CLI
+  const pnpmCli = configuredPnpmCli === undefined ? undefined : resolve(configuredPnpmCli)
+  if (pnpmCli !== undefined) {
+    try {
+      if (!statSync(pnpmCli).isFile()) throw new Error('not a file')
+    } catch {
+      process.stderr.write(`${NAME}: configured pnpm CLI does not exist or is not a file: ${pnpmCli}\n`)
+      return 127
+    }
+  }
   const dir = resolveProfileDir(profile)
   if (!existsSync(join(dir, 'package.json'))) {
     initProfile(dir, PROFILE_TEMPLATES[profile] ?? DEFAULT_PROFILE_BUNDLES)
     process.stderr.write(`${NAME}: initialized profile ${profile} at ${dir}\n`)
   }
   const before = readProfileManifest(NAME, dir)
-  // Windows resolves pnpm through its .cmd shim, which spawn() refuses
-  // without a shell since the CVE-2024-27980 hardening.
-  const result = spawnSync('pnpm', args.map(argument => anchorPathSpec(argument, process.cwd())), {
+  // A carrier-provided JS CLI runs under this exact Node without a shell.
+  // The ordinary PATH fallback keeps its Windows .cmd-shell compatibility.
+  const forwarded = args.map(argument => anchorPathSpec(argument, process.cwd()))
+  const commandArgs = pnpmCli === undefined ? forwarded : [pnpmCli, ...forwarded]
+  const result = spawnSync(pnpmCli === undefined ? 'pnpm' : process.execPath, commandArgs, {
     cwd: dir,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: pnpmCli === undefined && process.platform === 'win32',
+    windowsHide: true,
   })
   if (result.error !== undefined) {
     const code = (result.error as NodeJS.ErrnoException).code

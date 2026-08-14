@@ -1,0 +1,6 @@
+# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
+# side as of the last confirmed-consistent state. Both languages carry equal authority;
+# after editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-08-13-tauri-desktop-carrier.md
+2026-08-13-tauri-desktop-carrier.md: dbdcc3b50c958d8ab7121db9792d2a2b800235a7
+2026-08-13-tauri-desktop-carrier.zh.md: a9947c49edfe1e06acb197fc7816422ab4845a57

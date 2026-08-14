@@ -16,6 +16,7 @@ import {
   PROFILE_PATCH_FILENAME,
   PROFILE_TEMPLATES,
   readProfileManifest,
+  registerInstallationModuleFallback,
   resolveBundleDir,
   resolveProfileDir,
   writeProfileManifest,
@@ -117,6 +118,14 @@ describe('resolveBundleDir', () => {
   })
 })
 
+describe('registerInstallationModuleFallback', () => {
+  it('returns a deregistration handle for the physical installation fallback', () => {
+    const hook = registerInstallationModuleFallback(stageInstallation({ 'installed-only': {} }))
+    expect(typeof hook.deregister).toBe('function')
+    hook.deregister()
+  })
+})
+
 describe('loadProfile', () => {
   it('resolves each dsh.profile.bundles entry to its patch layer in order, plus the user layer', () => {
     const anchor = stageInstallation({
@@ -148,17 +157,23 @@ describe('loadProfile', () => {
     const home = tmp()
     expect(() => loadProfile('t', 'custom', anchor, home))
       .toThrow('profile "custom" does not exist')
-    // The web template auto-initializes on first load. Bundle resolution
+    expect(PROFILE_TEMPLATES).toMatchObject({
+      web: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'],
+      headless: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'],
+      tui: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-tui'],
+    })
+    // Shipped templates auto-initialize on first load. Bundle resolution
     // cannot be asserted to fail here: the source-plane test runner resolves
     // @deepseek-ai/* through tsconfig paths regardless of the staged anchor.
-    expect(PROFILE_TEMPLATES.web).toContain('@deepseek-ai/dsh-base')
-    try {
-      loadProfile('t', 'web', anchor, home)
-    } catch {
-      // Resolution failure is the plain-Node outcome for this empty anchor.
+    for (const name of ['web', 'tui']) {
+      try {
+        loadProfile('t', name, anchor, home)
+      } catch {
+        // Resolution failure is the plain-Node outcome for this empty anchor.
+      }
+      expect(readProfileManifest('t', resolveProfileDir(name, home)).dsh?.profile?.bundles)
+        .toEqual([...PROFILE_TEMPLATES[name] ?? []])
     }
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.bundles)
-      .toEqual([...PROFILE_TEMPLATES.web ?? []])
   })
 
   it('normalizes only the exact installation-owned headless bundle tuple', () => {

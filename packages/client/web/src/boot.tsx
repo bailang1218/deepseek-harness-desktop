@@ -60,6 +60,16 @@ export type BootSeams = Pick<ClientModuleSystemOptions, 'loadBundle'>
 const MODULES_ID = '@deepseek-ai/dsh-client-modules'
 
 /**
+ * Inject-driven client entries can remain PENDING briefly after Loader has no
+ * import/apply task left: service publication and reflect notification finish
+ * on the following turns of the event loop. Treating that first quiescent
+ * snapshot as final produced a false "waiting for services" failure on slower
+ * machines. Keep the loading gate up for a bounded, observable settle window.
+ */
+const ENTRY_SETTLE_TIMEOUT_MS = 30_000
+const ENTRY_SETTLE_POLL_MS = 50
+
+/**
  * The web shell kernel: mounts the loading page into a DOM element and runs
  * the two-stage boot over the host graph. Fields hold only what must exist
  * before cordis does — the parsed manifest, the module system, and the
@@ -203,8 +213,28 @@ export class AppWebEntry {
       }
     }))
 
-    await loader.await()
-    this.assertEntriesActive()
+    await this.waitForEntriesActive()
+  }
+
+  /** Wait for inject-pending entries to activate; terminal failures still fail immediately. */
+  private async waitForEntriesActive(timeoutMs = ENTRY_SETTLE_TIMEOUT_MS): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (true) {
+      await this.ctx.loader.await()
+      const entries = [...this.ctx.loader.entries()]
+      if (entries.every(entry => entry.fiber !== undefined && STATE_LABELS[entry.fiber.state] === 'active')) return
+
+      // A missing fiber means import failed; FAILED/DISPOSED/UNLOADING cannot
+      // recover through a later service publication. Report those immediately.
+      const terminal = entries.some((entry) => {
+        if (entry.fiber === undefined) return true
+        return !['pending', 'loading', 'active'].includes(STATE_LABELS[entry.fiber.state])
+      })
+      if (terminal || Date.now() >= deadline) {
+        this.assertEntriesActive()
+      }
+      await new Promise(resolve => setTimeout(resolve, ENTRY_SETTLE_POLL_MS))
+    }
   }
 
   /**
