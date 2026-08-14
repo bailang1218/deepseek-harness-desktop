@@ -10,6 +10,8 @@ Resolution branch order (`import(specifier)`): platform seed word → shell inst
 
 The Node half scans enabled Loader entries for web `dsh.client` packages, resolves each `exports["./client"]`, hashes the built bundle into the boot graph, and serves it with its source map under `/plugins`. Source launch maps host imports to TypeScript source but still consumes this built client export; missing files share one build instruction followed by a package/path list, while unrelated filesystem errors remain separate failures.
 
+Package metadata uses two explicit anchors in distribution builds: the active profile's `node_modules` first, then the running dsh installation supplied by the launcher. This preserves profile-installed plugins and same-name overrides while allowing the desktop runtime to remain junction-free; it never recreates the retired shared `profiles/node_modules` fallback.
+
 ## Model Experience
 
 None, as the module loader is browser-side kernel machinery; nothing here reaches a model request.

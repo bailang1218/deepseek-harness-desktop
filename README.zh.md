@@ -18,7 +18,7 @@ DeepSeek Harness 目前处于 _开发者预览_ 阶段，正在快速迭代。**
 
 本分支提供自包含的 Tauri 桌面载体和 Windows x64 MSI。安装包内置 Node.js、pnpm、Harness Web/CLI 生产运行时以及 WebView2 离线安装程序；接收方不需要预装 Node.js、pnpm、Rust 或 Git。
 
-从 [GitHub Releases](https://github.com/bailang1218/deepseek-harness-desktop/releases) 下载与系统匹配的安装包。Windows x64 用户选择 `DeepSeek-Harness-Desktop-0.1.9-x64-zh-CN.msi`（中文安装器）或 `DeepSeek-Harness-Desktop-0.1.9-x64-en-US.msi`（英文安装器），并使用同一 Release 中的 `SHA256SUMS.txt` 校验下载。
+从 [GitHub Releases](https://github.com/bailang1218/deepseek-harness-desktop/releases) 下载与系统匹配的安装包。Windows x64 用户选择 `DeepSeek-Harness-Desktop-0.1.10-x64-zh-CN.msi`（中文安装器）或 `DeepSeek-Harness-Desktop-0.1.10-x64-en-US.msi`（英文安装器），并使用同一 Release 中的 `SHA256SUMS.txt` 校验下载。
 
 内置 Node.js 24 决定了 Windows 最低支持边界：x64 发行版面向 Windows 10 / Windows Server 2016 及以上版本。Windows 11 x64 已完成本机验收；Windows 10 x64 属于支持目标，但仍需独立干净电脑复验。Windows ARM64 必须使用单独构建的 MSI，在 ARM 真机验收记录完成前仍标为预览目标。
 

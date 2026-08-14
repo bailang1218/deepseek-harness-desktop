@@ -59,6 +59,6 @@ Windows MSI 还会嵌入 Microsoft Edge WebView2 离线安装程序。因此，�
 
 本地安装包是未签名的开发产物，可以复制到兼容电脑安装，但 Windows SmartScreen 可能显示“未知发布者”提示。正式分发需要组织持有的 Windows 代码签名以及 Apple 签名与公证凭据；仓库不保存这些秘密。每个操作系统和 CPU 架构都必须使用相匹配的安装包；Windows x64 MSI 不能代替 Windows ARM64、macOS 或 Linux 产物。Linux 安装包在 Ubuntu 22.04 构建，因此该 runner 的 WebKit 与 glibc 版本构成兼容性下限。
 
-Node.js 24 是本发行版较严格的 Windows 兼容边界：x64 需要 Windows 10 / Windows Server 2016 或更高版本，ARM64 需要 Windows 10 或更高版本。0.1.9 已在 Windows 11 x64 验收；Windows 10 x64 与 Windows ARM64 尚待各自原生干净电脑验收。
+Node.js 24 是本发行版较严格的 Windows 兼容边界：x64 需要 Windows 10 / Windows Server 2016 或更高版本，ARM64 需要 Windows 10 或更高版本。0.1.10 已在 Windows 11 x64 验收；Windows 10 x64 与 Windows ARM64 尚待各自原生干净电脑验收。
 
 内置 pnpm 取消的是包管理器前置条件，不代表任意第三方插件都无需环境。纯 JavaScript 包和架构匹配的预编译包可通过随包工具链安装；带原生编译步骤或 Git 依赖的插件仍可能需要匹配的原生制品、Git、Python 或编译工具链。安装插件会执行第三方包的生命周期代码，应只使用可信来源。

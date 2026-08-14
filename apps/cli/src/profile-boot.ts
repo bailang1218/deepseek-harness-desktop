@@ -164,6 +164,20 @@ function composeProfile(
       },
     })
   }
+  // The profile directory remains the first resolution anchor so installed
+  // extensions and same-name overrides win. A physical desktop runtime has no
+  // profiles/node_modules junction, so the client roster needs the running dsh
+  // installation as an explicit fallback for its synchronous package metadata
+  // scan (Node's registerHooks fallback does not affect createRequire.resolve).
+  if (rows.has('modules')) {
+    composedOverlays.push({
+      id: 'modules',
+      config: {
+        ...(rows.get('modules')?.config ?? {}) as Record<string, unknown>,
+        installAnchor: INSTALL_ANCHOR,
+      },
+    })
+  }
   const telemetryPatch = resolveTelemetryPatch(process.env.DSH_TELEMETRY_DISABLED, rows.has(TELEMETRY_ROW_ID))
   if (telemetryPatch !== undefined) composedOverlays.push(telemetryPatch)
   return { profile, bundlePatches, homePatches, overlays: composedOverlays, rows }

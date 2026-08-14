@@ -1,6 +1,6 @@
 [package]
 name = "deepseek-harness-desktop"
-version = "0.1.9"
+version = "0.1.10"
 description = "Desktop carrier for DeepSeek Harness"
 authors = ["DeepSeek Harness Community"]
 license = "MIT"

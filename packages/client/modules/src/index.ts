@@ -58,6 +58,12 @@ interface PkgMeta {
   immediately: boolean
 }
 
+/** Installation resolution supplied by the launcher for junction-free profiles. */
+export interface Config {
+  /** File inside the running dsh installation used only after profile-local resolution misses. */
+  installAnchor?: string
+}
+
 /** Recovery instruction shared by grouped startup and steady-state bundle diagnostics. */
 const CLIENT_BUNDLE_BUILD_INSTRUCTION = 'run `pnpm run build` before launch'
 
@@ -200,17 +206,25 @@ export class ClientModuleRegistry extends Service {
    * Build the service: subscribe, seed, and run the activation flush.
    * @param ctx - plugin context carrying webServer and loader.
    */
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'clientModules')
-    // Resolution anchor: the config tree's baseUrl (the cordis.yml directory,
-    // whose package declares every composed plugin as a dependency). The
-    // modules package's own URL would miss sibling packages under pnpm's
-    // isolated node_modules.
+    // Profile-local packages and same-name overrides win. Distribution
+    // launchers also provide their physical installation as a fallback: this
+    // keeps fresh profiles junction-free without resolving every entry from
+    // the installation and thereby disabling user extensions.
     if (ctx.baseUrl === undefined) {
       throw new Error('client-modules: ctx.baseUrl is unset — the node half needs the config-tree anchor to resolve plugin packages')
     }
-    const require = createRequire(ctx.baseUrl)
-    this.resolvePkgJson = spec => require.resolve(`${spec}/package.json`)
+    const profileRequire = createRequire(ctx.baseUrl)
+    const installRequire = config.installAnchor === undefined ? undefined : createRequire(config.installAnchor)
+    this.resolvePkgJson = (spec) => {
+      try {
+        return profileRequire.resolve(`${spec}/package.json`)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND' || installRequire === undefined) throw error
+        return installRequire.resolve(`${spec}/package.json`)
+      }
+    }
 
     // Subscribe before seeding so a fiber arriving mid-activation lands in the
     // same dirty set (Set idempotence makes the overlap harmless). An entry-less

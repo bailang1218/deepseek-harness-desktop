@@ -9,7 +9,7 @@ import {
   parseRustHost,
   resolveDesktopTarget,
 } from './desktop-runtime.ts'
-import { assertPortableArchiveListing } from './prepare-desktop-runtime.ts'
+import { assertPortableArchiveListing, assertRuntimeWebBootManifest } from './prepare-desktop-runtime.ts'
 
 describe('desktop runtime targets', () => {
   it('maps every shipped operating system to its official Node archive', () => {
@@ -62,6 +62,28 @@ describe('desktop runtime archive', () => {
         'lrwxr-xr-x  0 0      0           0 Jan 01 00:00 app/link -> target',
       )
     }).toThrow(/links or special entries/u)
+  })
+
+  it('rejects an HTTP-success shell whose client plugin graph is empty', () => {
+    expect(() => assertRuntimeWebBootManifest(
+      '<html><head><script>window.__DSH_BOOT__ = {"rev":"empty","entries":[]}</script></head></html>',
+    )).toThrow(/zero client plugin entries/u)
+  })
+
+  it('accepts a complete junction-free client plugin graph', () => {
+    const ids = [
+      '@deepseek-ai/dsh-client-modules',
+      '@deepseek-ai/dsh-client-connection',
+      '@deepseek-ai/dsh-client-runtime',
+      '@deepseek-ai/dsh-client-ui-layout',
+      '@deepseek-ai/dsh-client-ui-sidebar',
+      '@deepseek-ai/dsh-client-ui-settings',
+      '@deepseek-ai/dsh-client-ui-conversation',
+      '@deepseek-ai/dsh-client-ui-workspace',
+    ]
+    const graph = { rev: 'fixture', entries: ids.map(id => ({ id, rev: '1', url: `/plugins/${id}/client.js` })) }
+    const html = `<html><head><script>window.__DSH_BOOT__ = ${JSON.stringify(graph)}</script></head></html>`
+    expect(assertRuntimeWebBootManifest(html)).toEqual(ids)
   })
 })
 

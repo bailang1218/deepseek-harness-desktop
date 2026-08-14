@@ -10,6 +10,8 @@
 
 Node 侧会扫描已启用的 Loader 配置项以发现 web `dsh.client` 包，解析每个 `exports["./client"]`，把构建后的 bundle 哈希写入启动图，并通过 `/plugins` 提供该文件及其 sourcemap。源码启动会把宿主侧导入映射到 TypeScript 源码，但仍消费这一构建后的客户端导出；缺失文件共享一条构建说明，随后以包／路径列表列出各项，而无关的文件系统错误仍是独立故障。
 
+发行构建通过两个显式锚点解析包元数据：先查当前 profile 的 `node_modules`，再查启动器提供的当前 dsh 安装目录。这样既保留 profile 安装的插件和同名覆盖，也让桌面 runtime 不含 junction；系统不会重新创建已退役的共享 `profiles/node_modules` fallback。
+
 ## 模型体验
 
 无。模块 loader 属于浏览器侧内核机制；这里没有任何内容进入模型请求。

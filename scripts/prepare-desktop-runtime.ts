@@ -256,6 +256,55 @@ export function assertPortableArchiveListing(listing: string): void {
   }
 }
 
+const REQUIRED_WEB_BOOT_ENTRIES = [
+  '@deepseek-ai/dsh-client-modules',
+  '@deepseek-ai/dsh-client-connection',
+  '@deepseek-ai/dsh-client-runtime',
+  '@deepseek-ai/dsh-client-ui-layout',
+  '@deepseek-ai/dsh-client-ui-sidebar',
+  '@deepseek-ai/dsh-client-ui-settings',
+  '@deepseek-ai/dsh-client-ui-conversation',
+  '@deepseek-ai/dsh-client-ui-workspace',
+] as const
+
+/** Assert that the served shell carries a usable client-plugin graph, not just HTTP 200 HTML. */
+export function assertRuntimeWebBootManifest(html: string): string[] {
+  const prefix = '<script>window.__DSH_BOOT__ = '
+  const start = html.indexOf(prefix)
+  const end = start < 0 ? -1 : html.indexOf('</script>', start + prefix.length)
+  if (start < 0 || end < 0) throw new Error('archived runtime Web UI did not inject window.__DSH_BOOT__')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(html.slice(start + prefix.length, end))
+  } catch (error) {
+    throw new Error('archived runtime Web UI injected invalid window.__DSH_BOOT__ JSON', { cause: error })
+  }
+  if (typeof parsed !== 'object' || parsed === null || !Array.isArray((parsed as { entries?: unknown }).entries)) {
+    throw new Error('archived runtime Web UI injected an invalid client-plugin graph')
+  }
+  const entries = (parsed as { entries: unknown[] }).entries
+  const ids = entries.map((entry, index) => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new Error(`archived runtime Web UI client entry ${index} is not an object`)
+    }
+    const row = entry as { id?: unknown; rev?: unknown; url?: unknown }
+    if (typeof row.id !== 'string' || typeof row.rev !== 'string' || typeof row.url !== 'string') {
+      throw new Error(`archived runtime Web UI client entry ${index} is missing id, rev, or url`)
+    }
+    return row.id
+  })
+  if (ids.length === 0) {
+    throw new Error('archived runtime Web UI injected zero client plugin entries')
+  }
+  const unique = new Set(ids)
+  if (unique.size !== ids.length) throw new Error('archived runtime Web UI injected duplicate client plugin entries')
+  const missing = REQUIRED_WEB_BOOT_ENTRIES.filter(id => !unique.has(id))
+  if (missing.length > 0) {
+    throw new Error(`archived runtime Web UI is missing required client plugin entries: ${missing.join(', ')}`)
+  }
+  return ids
+}
+
 function runPnpm(args: string[], cwd = root): string {
   const pnpmCli = process.env.npm_execpath
   if (pnpmCli === undefined) {
@@ -337,6 +386,7 @@ async function verifyRuntimeWeb(node: string, cli: string, cwd: string, workDir:
     if (!html.includes('DeepSeek') && !html.includes('Harness')) {
       throw new Error('archived runtime Web UI did not return the Harness application shell')
     }
+    assertRuntimeWebBootManifest(html)
     if ((await readFile(probeMarker, 'utf8')).trim() !== 'profile-first') {
       throw new Error('archived runtime did not mount the profile-local extension probe')
     }

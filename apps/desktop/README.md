@@ -99,7 +99,7 @@ Windows assigns the Node process tree to a kill-on-close Job Object when the hos
 
 Local installers are unsigned development artifacts. They can be copied to and installed on compatible computers, but Windows SmartScreen can show an unknown-publisher warning. Production distribution needs organization-owned Windows code signing and Apple signing/notarization credentials; the repository does not contain those secrets. Each operating system and CPU architecture requires its matching installer; a Windows x64 MSI does not replace the Windows ARM64, macOS, or Linux artifacts. Linux bundles built on Ubuntu 22.04 establish that runner's WebKit and glibc compatibility floor.
 
-Node.js 24 is the strict Windows compatibility boundary carried by this distribution: x64 requires Windows 10 / Windows Server 2016 or newer, while ARM64 requires Windows 10 or newer. The 0.1.9 release is accepted on Windows 11 x64; Windows 10 x64 and Windows ARM64 remain pending native clean-machine acceptance.
+Node.js 24 is the strict Windows compatibility boundary carried by this distribution: x64 requires Windows 10 / Windows Server 2016 or newer, while ARM64 requires Windows 10 or newer. The 0.1.10 release is accepted on Windows 11 x64; Windows 10 x64 and Windows ARM64 remain pending native clean-machine acceptance.
 
 The bundled pnpm removes the package-manager prerequisite; it does not make
 every third-party plugin environment-free. Pure JavaScript and compatible

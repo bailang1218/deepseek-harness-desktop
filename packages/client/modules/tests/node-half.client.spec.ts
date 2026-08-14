@@ -18,12 +18,12 @@ afterEach(() => {
 })
 
 /** Create a resolvable package whose client export points at the returned path. */
-function writePackage(
+function writePackageAt(
+  packageRoot: string,
   packageName: string,
   metadata: Record<string, unknown> = { dsh: { client: { platform: 'web' } } },
 ): string {
-  root ??= realpathSync(mkdtempSync(join(tmpdir(), 'dsh-client-modules-')))
-  const pkgRoot = join(root, 'node_modules', ...packageName.split('/'))
+  const pkgRoot = join(packageRoot, 'node_modules', ...packageName.split('/'))
   const clientPath = join(pkgRoot, 'lib', 'client.js')
   mkdirSync(pkgRoot, { recursive: true })
   writeFileSync(join(pkgRoot, 'package.json'), JSON.stringify({
@@ -37,8 +37,20 @@ function writePackage(
   return clientPath
 }
 
+/** Create a resolvable package below the profile fixture root. */
+function writePackage(
+  packageName: string,
+  metadata: Record<string, unknown> = { dsh: { client: { platform: 'web' } } },
+): string {
+  root ??= realpathSync(mkdtempSync(join(tmpdir(), 'dsh-client-modules-')))
+  return writePackageAt(root, packageName, metadata)
+}
+
 /** Construct the node-half service and capture its plugin-bundle route. */
-function constructWithRoute(packageNames: string[]): { service: ClientModuleRegistry; route: WebRoute } {
+function constructWithRoute(
+  packageNames: string[],
+  config: { installAnchor?: string } = {},
+): { service: ClientModuleRegistry; route: WebRoute } {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(root!).href + '/'
   ctx.provide('loader', {
@@ -58,7 +70,7 @@ function constructWithRoute(packageNames: string[]): { service: ClientModuleRegi
     tapIndex: () => () => {},
   }
   ctx.provide('webServer', webServer as WebServer)
-  const service = new ClientModuleRegistry(ctx)
+  const service = new ClientModuleRegistry(ctx, config)
   if (route === undefined) throw new Error('client bundle route was not registered')
   return { service, route }
 }
@@ -81,6 +93,27 @@ describe('client bundle activation', () => {
     mkdirSync(dirname(clientPath), { recursive: true })
     writeFileSync(clientPath, 'module.exports = {}\n')
     expect(construct([currentName]).graph().entries.map(entry => entry.id)).toEqual([currentName])
+  })
+
+  it('resolves profile packages first and falls back to a junction-free installation anchor', () => {
+    const packageName = '@fixture/two-anchor-client'
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-client-modules-')))
+    const installRoot = join(root, 'installation')
+    mkdirSync(installRoot, { recursive: true })
+    const installAnchor = join(installRoot, 'package.json')
+    writeFileSync(installAnchor, JSON.stringify({ name: 'fixture-install', private: true }))
+    const installedClient = writePackageAt(installRoot, packageName)
+    mkdirSync(dirname(installedClient), { recursive: true })
+    writeFileSync(installedClient, 'module.exports = { source: "install" }\n')
+
+    const fallback = constructWithRoute([packageName], { installAnchor }).service
+    expect(fallback.clientPath(packageName)).toBe(installedClient)
+
+    const profileClient = writePackageAt(root, packageName)
+    mkdirSync(dirname(profileClient), { recursive: true })
+    writeFileSync(profileClient, 'module.exports = { source: "profile" }\n')
+    const preferred = constructWithRoute([packageName], { installAnchor }).service
+    expect(preferred.clientPath(packageName)).toBe(profileClient)
   })
 
   it('groups missing bundles under one source-build instruction with a package/path list', () => {
