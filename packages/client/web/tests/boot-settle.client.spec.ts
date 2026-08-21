@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { AppWebEntry } from '@deepseek-ai/dsh-client-web/src/boot.tsx'
+import { AppWebEntry } from '@deepseek-ai/dsh-client-web/src/boot.ts'
 import { FIBER_STATE } from '@deepseek-ai/dsh-client-web/src/loader-status.ts'
 
 interface FakeEntry {
