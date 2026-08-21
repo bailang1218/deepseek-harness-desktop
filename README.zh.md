@@ -12,6 +12,8 @@ DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的�
 
 DeepSeek Harness 目前处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
 
+<a id="run"></a>
+
 ## 运行
 
 ### Windows 桌面版（社区分发）
@@ -24,7 +26,7 @@ DeepSeek Harness 目前处于 _开发者预览_ 阶段，正在快速迭代。**
 
 每个版本与架构第一次启动时，应用会把内置运行时发布到 `%LOCALAPPDATA%\\com.deepseek.harness.desktop\\runtime`。在开启 Defender 与第三方安全软件的电脑上，首次准备三万多个实体文件可能需要约两分钟；这是一次性初始化，之后会复用带原子就绪标记的版本目录。若初始化失败，启动页提供“重试初始化”“复制诊断信息”和“打开诊断目录”，不会要求用户寻找黑色 CMD 窗口。
 
-桌面端仍然使用 Harness 的 profile、patch、插件、skills、会话和工程目录，不会把 Harness 编译成不可扩展的单体程序。更多说明、源码构建命令和已知分发边界见[桌面端文档](apps/desktop/README.md)。当前 Windows x64 MSI 已做本机冷启动、热启动、Web HTTP、CLI/TUI、内置 pnpm 与进程清理验收；macOS、Linux 与 ARM64 由原生 CI 矩阵构建，在对应平台实测完成前不标为稳定发布。
+桌面端仍然使用 Harness 的 profile、patch、插件、skills、会话和工程目录，不会把 Harness 编译成不可扩展的单体程序。更多说明、源码构建命令和已知分发边界见[桌面端文档](apps/desktop/README.zh.md)。当前 Windows x64 MSI 已做本机冷启动、热启动、Web HTTP、CLI/TUI、内置 pnpm 与进程清理验收；macOS、Linux 与 ARM64 由原生 CI 矩阵构建，在对应平台实测完成前不标为稳定发布。
 
 ### 通过 `npm` 运行
 
@@ -34,7 +36,9 @@ DeepSeek Harness 目前处于 _开发者预览_ 阶段，正在快速迭代。**
 npx @deepseek-ai/dsh web
 ```
 
-该命令默认会在 `http://127.0.0.1:3080` 启动 Web UI，本机启动时还会用默认浏览器打开页面。通过 SSH 启动时只打印宿主机 URL，因为本地转发地址由 SSH 客户端或编辑器持有。传入 `--no-open` 可仅运行服务器而不打开浏览器。详见 [Web UI 指南](docs/user/guide/index.md)。
+该命令默认会在 `http://127.0.0.1:3080` 启动 Web UI，本机启动时还会用默认浏览器打开页面。通过 SSH 启动时只打印宿主机 URL，因为本地转发地址由 SSH 客户端或编辑器持有。传入 `--no-open` 可仅运行服务器而不打开浏览器。详见 [Web UI 指南](docs/user/guide/index.zh.md)。
+
+<a id="run-from-source"></a>
 
 ### 从源码运行
 
@@ -85,11 +89,11 @@ pnpm dsh web
 
 ## 参与贡献
 
-参见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+参见 [CONTRIBUTING.md](CONTRIBUTING.zh.md)。
 
 ## 开发
 
-请先阅读[开发指南](docs/development.md)与[架构文档](docs/architecture.md)。
+请先阅读[开发指南](docs/development.zh.md)与[架构文档](docs/architecture.zh.md)。
 
 面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
 
