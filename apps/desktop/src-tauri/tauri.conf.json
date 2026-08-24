@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DeepSeek Harness",
-  "version": "0.1.10",
+  "version": "0.1.12",
   "identifier": "com.deepseek.harness.desktop",
   "build": {
     "frontendDist": "../frontend"
@@ -20,7 +20,8 @@
     "shortDescription": "Plugin-based AI agent harness",
     "longDescription": "DeepSeek Harness desktop application with a bundled local runtime.",
     "resources": [
-      "runtime.tar.gz"
+      "runtime.tar.gz",
+      "runtime.tar.gz.sha256"
     ],
     "icon": [
       "icons/32x32.png",

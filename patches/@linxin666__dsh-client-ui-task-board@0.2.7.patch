@@ -1,0 +1,151 @@
+diff --git a/lib/client.js b/lib/client.js
+index 29080b6104ae3a58dd2878a0db00144b6d37b6cc..753de24b71b499f27e260bcdb22912bed53f0777 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -3824,6 +3824,50 @@ window.__ModuleLoader__.load({
+ 			"locale",
+ 			"remote"
+ 		];
++		/** Responsive corrections for the released task-board stylesheet. */
++		const RESPONSIVE_BOARD_CSS = `
++[data-dsh-taskboard-view],
++[data-dsh-taskboard-board] {
++  background: var(--dsw-alias-bg-layer-1);
++}
++[data-dsh-taskboard-board] [class*="_columns"] {
++  scroll-snap-type: inline proximity;
++}
++[data-dsh-taskboard-board] [class*="_column"] {
++  scroll-snap-align: start;
++}
++@container (min-width: 980px) {
++  [data-dsh-taskboard-board] [class*="_columns"] {
++    grid-auto-flow: row;
++    grid-template-columns: repeat(5, minmax(0, 1fr));
++  }
++}
++@container (max-width: 720px) {
++  [data-dsh-taskboard-board] [class*="_columns"] {
++    grid-auto-columns: minmax(min(240px, calc(100cqw - 20px)), 1fr);
++  }
++}
++@container (max-width: 600px) {
++  [data-dsh-taskboard-board] [class*="_boardHeader"] {
++    display: grid;
++    grid-template-columns: auto minmax(0, 1fr) auto auto;
++    gap: 8px;
++  }
++  [data-dsh-taskboard-board] [class*="_boardHeader"] [class*="_detailMeta"] {
++    display: none;
++  }
++  [data-dsh-taskboard-board] [class*="_search"] {
++    box-sizing: border-box;
++    grid-column: 1 / -1;
++    grid-row: 2;
++    width: 100%;
++    min-width: 0;
++  }
++  [data-dsh-taskboard-board] [class*="_boardHeader"] > button {
++    min-width: 0;
++  }
++}
++`;
+ 		/**
+ 		* Mount the task board.
+ 		* @param ctx - client root context (services: sessions, workspaces).
+@@ -3831,6 +3875,14 @@ window.__ModuleLoader__.load({
+ 		function apply(ctx) {
+ 			if (!claimTaskboardApply()) return;
+ 			ctx.effect(() => releaseTaskboardApply, "task-board: apply claim");
++			ctx.effect(() => {
++				const style = document.createElement("style");
++				style.dataset.plugin = "@linxin666/dsh-client-ui-task-board";
++				style.dataset.pluginCss = "@linxin666/dsh-client-ui-task-board/responsive-overrides";
++				style.textContent = RESPONSIVE_BOARD_CSS;
++				document.head.appendChild(style);
++				return () => style.remove();
++			}, "task-board: responsive layout");
+ 			ctx.effect(() => ctx.locale.register(NS, {
+ 				zh,
+ 				en
+diff --git a/src/client/board.module.css b/src/client/board.module.css
+index 4645add0c1a9f68f06fef0974395f9db88b9ee9f..ae51767e6cf680857f1b06b7954db67c6de257b0 100644
+--- a/src/client/board.module.css
++++ b/src/client/board.module.css
+@@ -111,7 +111,7 @@ html[data-dsh-taskboard-active]:not([data-dsh-ssh-active]) [class*='centerCol']
+   min-height: 0;
+   padding: 14px 16px 16px;
+   gap: 12px;
+-  background: var(--dsw-alias-bg-base);
++  background: var(--dsw-alias-bg-layer-1);
+   color: var(--dsw-alias-label-primary);
+   font-family: var(--dsw-font-family);
+ }
+@@ -165,6 +165,7 @@ html[data-dsh-taskboard-active]:not([data-dsh-ssh-active]) [class*='centerCol']
+   overflow-x: auto;
+   overflow-y: hidden;
+   overscroll-behavior-inline: contain;
++  scroll-snap-type: inline proximity;
+   padding-bottom: 6px;
+   scrollbar-color: var(--dsw-alias-border-l3) var(--dsw-alias-interactive-bg-hover);
+   scrollbar-width: thin;
+@@ -199,6 +200,7 @@ html[data-dsh-taskboard-active]:not([data-dsh-ssh-active]) [class*='centerCol']
+   border: 1px solid var(--dsw-alias-border-l1);
+   border-radius: 12px;
+   overflow: hidden;
++  scroll-snap-align: start;
+ }
+ 
+ .columnHeader {
+@@ -809,6 +811,15 @@ html[data-dsh-taskboard-active]:not([data-dsh-ssh-active]) [class*='centerCol']
+ 
+ /* --- constrained board containers ------------------------------------------ */
+ 
++/* Five columns fit without a hidden sixth-edge sliver in the ordinary desktop
++   content width. Narrower panes retain the intentional horizontal board. */
++@container task-board-view (min-width: 980px) {
++  .columns {
++    grid-auto-flow: row;
++    grid-template-columns: repeat(5, minmax(0, 1fr));
++  }
++}
++
+ @container task-board-view (max-width: 720px) {
+   .board {
+     gap: 10px;
+@@ -817,23 +828,31 @@ html[data-dsh-taskboard-active]:not([data-dsh-ssh-active]) [class*='centerCol']
+ 
+   .columns {
+     gap: 10px;
++    grid-auto-columns: minmax(min(240px, calc(100cqw - 20px)), 1fr);
+   }
+ }
+ 
+ @container task-board-view (max-width: 600px) {
+   .boardHeader {
+-    flex-wrap: wrap;
++    display: grid;
++    grid-template-columns: auto minmax(0, 1fr) auto auto;
+     gap: 8px;
+   }
+ 
++  .boardHeader .detailMeta {
++    display: none;
++  }
++
+   .search {
+-    flex: 1 1 calc(100% - 72px);
++    box-sizing: border-box;
++    grid-column: 1 / -1;
++    grid-row: 2;
++    width: 100%;
+     min-width: 0;
+   }
+ 
+   .boardHeader > button {
+-    flex: 1 1 0;
+-    min-width: max-content;
++    min-width: 0;
+   }
+ }
+ 

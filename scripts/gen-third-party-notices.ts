@@ -66,6 +66,12 @@ export function isOwnerAuthorizedRuntime(name: string): boolean {
  * Each entry documents why the store cannot answer.
  */
 const OVERRIDES: Record<string, { license?: string; repo?: string }> = {
+  // The integration package omits `license`, while its official monorepo root
+  // carries the MIT license that covers this workspace package.
+  '@vectorize-io/hindsight-coding-agents': { license: 'MIT', repo: 'https://github.com/vectorize-io/hindsight' },
+  // The initial npm release omits repository metadata; the package README and
+  // current manifest identify this public source repository.
+  'dsh-at-file': { repo: 'https://github.com/omdsh-dev/dsh-at-file' },
   // Rust workspaces publishing npm bins without `license` in package.json.
   'oxlint': { license: 'MIT', repo: 'https://github.com/oxc-project/oxc' },
   'oxlint-tsgolint': { license: 'MIT', repo: 'https://github.com/oxc-project/tsgolint' },

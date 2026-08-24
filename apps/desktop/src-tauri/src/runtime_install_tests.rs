@@ -41,7 +41,11 @@ fn rejects_archive_links_and_special_entries() {
 #[test]
 fn readiness_error_names_the_exact_missing_path() {
     let root = TestDir::new("readiness");
-    let error = runtime_readiness_error(&root.0, true).expect("empty runtime must fail");
+    let error = runtime_readiness_error(
+        &root.0,
+        Some("ready-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"),
+    )
+    .expect("empty runtime must fail");
     let node = if cfg!(windows) {
         root.0.join("node/node.exe")
     } else {
@@ -54,8 +58,9 @@ fn readiness_error_names_the_exact_missing_path() {
 #[test]
 fn atomically_publishes_the_ready_marker() {
     let root = TestDir::new("marker");
-    write_ready_marker_atomic(&root.0).unwrap();
-    assert_eq!(fs::read(root.0.join(".ready")).unwrap(), b"ready\n");
+    let marker = "ready-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
+    write_ready_marker_atomic(&root.0, marker).unwrap();
+    assert_eq!(fs::read(root.0.join(".ready")).unwrap(), marker.as_bytes());
     assert_eq!(
         fs::read_dir(&root.0)
             .unwrap()
@@ -67,4 +72,24 @@ fn atomically_publishes_the_ready_marker() {
             .count(),
         0
     );
+}
+
+#[test]
+fn runtime_fingerprint_invalidates_legacy_same_version_markers() {
+    let root = TestDir::new("fingerprint");
+    let fingerprint = root.0.join("runtime.tar.gz.sha256");
+    fs::write(
+        &fingerprint,
+        "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789\n",
+    )
+    .unwrap();
+    let marker = runtime_ready_marker(&fingerprint).unwrap();
+    assert_eq!(
+        marker,
+        "ready-sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789\n"
+    );
+    assert_ne!(marker, "ready\n");
+
+    fs::write(&fingerprint, "not-a-sha256\n").unwrap();
+    assert!(runtime_ready_marker(&fingerprint).is_err());
 }

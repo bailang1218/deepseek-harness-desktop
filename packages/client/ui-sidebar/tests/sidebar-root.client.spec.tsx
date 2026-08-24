@@ -15,6 +15,7 @@ const t: SidebarRootComponentProps['t'] = key => (en as Record<string, string>)[
 
 afterEach(() => {
   cleanup()
+  window.history.replaceState({}, '', '/')
   vi.unstubAllEnvs()
   vi.useRealTimers()
 })
@@ -95,6 +96,7 @@ describe('SidebarRoot shell', () => {
 
   it('renders generic brand fallbacks when no package fills the slots', () => {
     vi.stubEnv('DSH_CLIENT_COMMIT_HASH', '0123456')
+    vi.stubEnv('DSH_CLIENT_VERSION', '0.1.12')
     const { container } = render(<SidebarRoot
       collapsed={false} width={300}
       useSessions={neverHook} useWorkspaces={neverHook}
@@ -104,8 +106,39 @@ describe('SidebarRoot shell', () => {
     />)
 
     expect(screen.getByText('DSH Local Build')).toBeTruthy()
-    expect(screen.getByText('0123456')).toBeTruthy()
+    expect(screen.getByText('v0.1.12')).toBeTruthy()
+    expect(screen.queryByText('0123456')).toBeNull()
     expect(container.querySelector('svg')).not.toBeNull()
+  })
+
+  it('shows the fork contact only in the expanded desktop carrier', () => {
+    window.history.replaceState({}, '', '/?dsh-desktop=1')
+    const b = mountShell()
+    expect(screen.getByText('联系 QQ：38759674')).toBeTruthy()
+
+    vi.useFakeTimers()
+    b.rerender({ collapsed: true })
+    vi.advanceTimersByTime(200)
+    b.rerender({})
+    expect(screen.queryByText('联系 QQ：38759674')).toBeNull()
+  })
+
+  it('does not show the fork contact in the browser carrier', () => {
+    mountShell()
+    expect(screen.queryByText('联系 QQ：38759674')).toBeNull()
+  })
+
+  it('falls back to the source revision when no product version is provided', () => {
+    vi.stubEnv('DSH_CLIENT_COMMIT_HASH', '0123456')
+    render(<SidebarRoot
+      collapsed={false} width={300}
+      useSessions={neverHook} useWorkspaces={neverHook}
+      startSession={vi.fn()} toggleSidebar={vi.fn()} t={t}
+      renderSlot={((_key: string, _owner: unknown, options?: { fallback?: ReactNode }) =>
+        options?.fallback ?? null) as SidebarRootComponentProps['renderSlot']}
+    />)
+
+    expect(screen.getByText('0123456')).toBeTruthy()
   })
 
   it('hands the region its wide flag and clamps expandSidebar to the collapsed state', () => {

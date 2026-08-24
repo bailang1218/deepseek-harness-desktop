@@ -33,6 +33,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await closeMockServers()
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.useRealTimers()
   rmSync(testHome, { recursive: true, force: true })
@@ -73,6 +74,78 @@ const imageRef: ImageAttachmentRef = {
   width: 1,
   height: 1,
 }
+
+describe('DeepSeek account balance', () => {
+  it('reads and maps the official balance response without losing decimal precision', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      is_available: true,
+      balance_infos: [
+        {
+          currency: 'CNY',
+          total_balance: '123.450000000000000001',
+          granted_balance: '23.450000000000000001',
+          topped_up_balance: '100.000000000000000000',
+        },
+        {
+          currency: 'USD',
+          total_balance: '8.25',
+          granted_balance: '0.25',
+          topped_up_balance: '8.00',
+        },
+      ],
+    }))
+
+    await expect(adapterOf().providerBalance('deepseek-official')).resolves.toEqual({
+      isAvailable: true,
+      balanceInfos: [
+        {
+          currency: 'CNY',
+          totalBalance: '123.450000000000000001',
+          grantedBalance: '23.450000000000000001',
+          toppedUpBalance: '100.000000000000000000',
+        },
+        {
+          currency: 'USD',
+          totalBalance: '8.25',
+          grantedBalance: '0.25',
+          toppedUpBalance: '8.00',
+        },
+      ],
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const [input, init] = fetchSpy.mock.calls[0] ?? []
+    expect(input).toBe('https://api.deepseek.com/user/balance')
+    expect(init).toMatchObject({ method: 'GET' })
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer k')
+    expect(new Headers(init?.headers).get('user-agent')).toBe(userAgent())
+  })
+
+  it('does not resolve or send a credential for custom gateways or other routes', async () => {
+    const resolveApiKey = vi.fn(() => Promise.resolve('secret'))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const adapter = new DeepSeekAdapter({
+      options: () => resolveAdapterOptions({ baseURL: 'https://gateway.example/v1' }),
+      resolveApiKey,
+      resolveUserId: () => TEST_USER_ID,
+    })
+
+    await expect(adapter.providerBalance('deepseek-official')).resolves.toBeUndefined()
+    await expect(adapterOf().providerBalance('another-route')).resolves.toBeUndefined()
+    expect(resolveApiKey).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('rejects malformed official balance JSON at the provider boundary', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      is_available: true,
+      balance_infos: [{ currency: 'CNY', total_balance: 1 }],
+    }))
+
+    await expect(adapterOf().providerBalance('deepseek-official')).rejects.toMatchObject({
+      code: 'MALFORMED_RESPONSE',
+    })
+  })
+})
 
 describe('DeepSeekAdapter against a mock server', () => {
   it('streams a text generation end to end through the assembler', async () => {

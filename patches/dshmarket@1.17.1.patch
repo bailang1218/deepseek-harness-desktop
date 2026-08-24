@@ -1,0 +1,495 @@
+diff --git a/lib/registry.js b/lib/registry.js
+index f2c063c325e58fd6895d5b34814723330366e0fe..d8403186c124959a6cfe997713734813538232e9 100644
+--- a/lib/registry.js
++++ b/lib/registry.js
+@@ -4,6 +4,215 @@
+  * behind it any more.
+  */
+ import { configuredProxy, marketFetch } from './net.js';
++import { installTargetFor } from './sources.js';
++/**
++ * Reviewed entries retained from the former DSH community index that are not
++ * yet present in the live market catalog. They are additions to a freshly
++ * fetched catalog, never a replacement for it: a network failure still fails
++ * closed, while a future online entry with the same name, repository or npm
++ * package automatically takes precedence.
++ *
++ * The two tempting package-name substitutions that do not appear here are
++ * deliberate. `@linxin666/dsh-client-ui-skill-explorer` and the published
++ * `dsh-skill-fuzzy` resolve to different repositories from the community
++ * records, so using those npm names would install the wrong projects.
++ */
++export const COMMUNITY_FALLBACK_PLUGINS = [
++    {
++        name: 'dsh-chat-summary',
++        owner: 'v833',
++        url: 'https://github.com/v833/dsh-chat-summary',
++        category: 'session',
++        description: {
++            zh: '总结当前对话并导出为 Markdown / DOCX / PDF，可选 LLM 智能总结（用户自配 API Key）。',
++            en: 'Summarize the current conversation and export it as Markdown / DOCX / PDF, with optional LLM summarization using your own API key.',
++        },
++        install: 'dsh plugin --profile web add github:v833/dsh-chat-summary',
++        added: '2026-08-23',
++    },
++    {
++        name: 'deepseek-harness-auth',
++        owner: 'taichuy',
++        url: 'https://github.com/taichuy/deepseek-harness-auth',
++        category: 'security',
++        description: {
++            zh: '为 DSH Web 公网部署提供登录认证前置代理，支持账号密码、验证码、失败锁定和 IP/CIDR 白名单。',
++            en: 'An authentication proxy for public DSH Web deployments with password login, captcha, failed-attempt locking, and IP/CIDR allowlists.',
++        },
++        npm: 'deepseek-harness-auth',
++        install: 'dsh plugin --profile web add deepseek-harness-auth',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-memoir',
++        owner: 'Qinling-Melon-Farmers',
++        url: 'https://github.com/Qinling-Melon-Farmers/dsh-memoir',
++        category: 'memory',
++        description: {
++            zh: '项目持久化记忆与会话经验沉淀：memoir_record / memoir_read 工具（BM25 相关度排序检索）、每轮工作自动蒸馏、记忆诊断面板与跨项目全局检索，纯本地零外部依赖。',
++            en: 'Project persistent memory and session-lessons distillation: memoir_record / memoir_read tools with BM25-ranked retrieval, per-turn auto-distill, a memory diagnostics panel and cross-project search - fully local, no external dependency.',
++        },
++        npm: 'dsh-memoir',
++        install: 'dsh plugin --profile web add dsh-memoir',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-worktime-board',
++        owner: 'spacexun2',
++        url: 'https://github.com/spacexun2/dsh-worktime-board',
++        category: 'usage',
++        description: {
++            zh: 'DeepSeek Harness 工时统计 × 修仙养成：日/周/月/学年四档汇总 agent 活跃时长、token、输入与工具调用，十二重境界（炼气→宇宙洪荒）量化进度，纯本地存储。',
++            en: 'Worktime statistics meets cultivation: daily / weekly / monthly / yearly agent activity, token, input and tool-call summaries with a twelve-realm progression (Qi Refining to Cosmic Chaos), fully local.',
++        },
++        npm: 'dsh-worktime-board',
++        install: 'dsh plugin --profile web add dsh-worktime-board',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-skill-explorer',
++        owner: 'wingsky-1',
++        url: 'https://github.com/wingsky-1/dsh-skill-explorer',
++        category: 'skill',
++        description: {
++            zh: 'DSH 技能中心：按来源分级浏览已加载 skill（系统内置 / 项目 / 用户 / 自定义 / 运行时），支持启用/禁用、创建与删除（移入 .trash）。',
++            en: 'DSH skill center: browse loaded skills grouped by source (bundled / project / user / custom / runtime), with enable/disable, create and delete (move to .trash).',
++        },
++        install: 'dsh plugin --profile web add github:wingsky-1/dsh-skill-explorer',
++        added: '2026-08-23',
++        deprecated: true,
++    },
++    {
++        name: 'dsh-friendly-steps',
++        owner: 'dongwenxiu83-web',
++        url: 'https://github.com/dongwenxiu83-web/dsh-friendly-steps',
++        category: 'ui',
++        description: {
++            zh: '面向文字工作者的过程精简：纯 CSS 折叠 Think / 工具调用等技术过程行，右下角浮条「已完成 N 步」一键展开收起，失败步骤红色计数反馈；不注入 React 列表、无全量扫描，零侵入。',
++            en: "Writer-friendly process collapse: hides Think / tool-call rows via pure CSS behind a floating 'N steps done' pill with red failure counts and one-click expand/collapse. No foreign nodes in React lists, no full-DOM scans — zero interference.",
++        },
++        install: 'dsh plugin --profile web add github:dongwenxiu83-web/dsh-friendly-steps',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-palate',
++        owner: 'guo6x',
++        url: 'https://github.com/guo6x/dsh-palate',
++        category: 'tools',
++        description: {
++            zh: '会长大的眼：可积累的设计品味语料库（好/坏例子 + 编码原则），喂得越多评审越准；6 个 palate_* 工具（review/add/learn/list/principles/stats）+ 成长面板，node:sqlite + 人可读 Markdown 镜像，零运行时依赖。',
++            en: 'An eye that grows: an accumulated design-taste corpus (good/bad examples plus codified principles) that sharpens with every example you feed; six palate_* tools (review/add/learn/list/principles/stats) plus a growth panel, node:sqlite with human-readable Markdown mirrors, zero runtime dependencies.',
++        },
++        install: 'dsh plugin --profile web add github:guo6x/dsh-palate',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-history-tree',
++        owner: 'z953218350',
++        url: 'https://github.com/z953218350/dsh-history-tree',
++        category: 'session',
++        description: {
++            zh: '在聊天消息左侧提供 Codex 风格对话轮次时间线点阵与悬浮历史概览卡片，支持鱼眼放大动效与点击直达对应轮次。',
++            en: 'Codex-style conversation turn timeline rail and hover overview cards beside chat messages, with fish-eye magnification and click-to-jump navigation.',
++        },
++        npm: 'dsh-history-tree',
++        install: 'dsh plugin --profile web add dsh-history-tree',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-wsl-bridge',
++        owner: 'ch1bug',
++        url: 'https://github.com/ch1bug/dsh-wsl-bridge',
++        category: 'dev',
++        description: {
++            zh: '让 WSL 里的 agent 访问 Windows 侧：读写 C:\\ 文件、运行 .exe、Explorer 打开、wslpath 路径互转与盘符枚举（win_ls/read/write/run/open/path/drives）。',
++            en: 'Lets a WSL agent reach the Windows host: read/write C:\\ files, run .exe programs, open in Explorer, convert paths via wslpath and list drives (win_ls/read/write/run/open/path/drives).',
++        },
++        install: 'dsh plugin --profile web add github:ch1bug/dsh-wsl-bridge',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-mimo-agent-tools',
++        owner: 'ch1bug',
++        url: 'https://github.com/ch1bug/dsh-mimo-agent-tools',
++        category: 'vision',
++        description: {
++            zh: '把小米 MiMo API 封装为 agent 工具：联网搜索、图像/音频/视频理解、语音转写、语音合成与音色克隆（mimo_search/vision/audio/video/asr/tts/voiceclone）。',
++            en: 'Turns the Xiaomi MiMo API into agent tools: web search, image/audio/video understanding, speech-to-text, text-to-speech and voice cloning (mimo_search/vision/audio/video/asr/tts/voiceclone).',
++        },
++        install: 'dsh plugin --profile web add github:ch1bug/dsh-mimo-agent-tools',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-skill-fuzzy',
++        owner: 'ch1bug',
++        url: 'https://github.com/ch1bug/dsh-skill-fuzzy',
++        category: 'skill',
++        description: {
++            zh: 'Codex 风格模糊技能搜索：/bug、/diag、/regression 都能在 / 技能菜单里命中 diagnosing-bugs（名称子序列 + 描述连续子串匹配）。',
++            en: 'Codex-style fuzzy skill search: /bug, /diag and /regression all find diagnosing-bugs in the / skill menu (name subsequence + description substring matching).',
++        },
++        install: 'dsh plugin --profile web add github:ch1bug/dsh-skill-fuzzy',
++        added: '2026-08-23',
++    },
++    {
++        name: 'dsh-logicprobe',
++        owner: 'AmethystLuna',
++        url: 'https://github.com/AmethystLuna/logicprobe',
++        category: 'skill',
++        description: {
++            zh: 'AI 智能体声明核查技能：枚举设计文档与重构计划中的每个可验证声明，对照代码库事实逐条核验；行为类声明升级为逻辑原语验证（7 项结构检查 + 7 项对抗探针），重构前后模型对比做回归检测，输出 file:line 证据。',
++            en: 'Claim verification for AI coding agents: enumerate every verifiable claim in design docs and refactoring plans, verify against codebase facts, then escalate behavioral claims to logic-primitive verification (7 structural checks + 7 adversarial probes), with before/after model comparison for refactoring regression detection.',
++        },
++        install: 'dsh plugin --profile web add github:AmethystLuna/logicprobe',
++        added: '2026-08-23',
++    },
++];
++function normalizedRepository(url) {
++    return url.trim().toLowerCase().replace(/\.git\/?$/u, '').replace(/\/+$/u, '');
++}
++function identities(plugin) {
++    const keys = [`name:${plugin.name.trim().toLowerCase()}`, `repo:${normalizedRepository(plugin.url)}`];
++    if (typeof plugin.npm === 'string' && plugin.npm.trim() !== '') {
++        keys.push(`npm:${plugin.npm.trim().toLowerCase()}`);
++    }
++    return keys;
++}
++function validFallback(plugin, registry) {
++    const target = installTargetFor(plugin);
++    return plugin.name.trim() !== ''
++        && plugin.owner.trim() !== ''
++        && plugin.description.en?.trim() !== ''
++        && plugin.description.zh?.trim() !== ''
++        && registry.categories[plugin.category] !== undefined
++        && target !== null
++        && plugin.install === `dsh plugin --profile web add ${target}`
++        && /^\d{4}-\d{2}-\d{2}$/u.test(plugin.added);
++}
++/**
++ * Add reviewed legacy records missing from a live catalog. Online records
++ * win on name, repository or npm identity, and malformed fallback records
++ * are ignored so they can never reach the install allowlist.
++ *
++ * @param registry - freshly fetched online catalog.
++ * @param fallback - injectable only for deterministic offline tests.
++ * @returns one deduplicated catalog consumed by search, categories, cards and installs.
++ */
++export function mergeCommunityFallback(registry, fallback = COMMUNITY_FALLBACK_PLUGINS) {
++    const merged = [...registry.plugins];
++    const known = new Set(merged.flatMap(identities));
++    for (const plugin of fallback) {
++        if (!validFallback(plugin, registry))
++            continue;
++        const keys = identities(plugin);
++        if (keys.some(key => known.has(key)))
++            continue;
++        merged.push(plugin);
++        for (const key of keys)
++            known.add(key);
++    }
++    return { ...registry, count: merged.length, plugins: merged };
++}
+ /**
+  * Where the curated list comes from. Overridable through the process
+  * environment ONLY — the layer-3 e2e points it at a local fixture catalog so
+@@ -105,9 +314,10 @@ export async function loadRegistry() {
+             }
+             if (!res.ok)
+                 throw new Error(`HTTP ${String(res.status)}`);
+-            const data = (await res.json());
+-            if (!Array.isArray(data.plugins) || data.plugins.length === 0)
++            const online = (await res.json());
++            if (!Array.isArray(online.plugins) || online.plugins.length === 0)
+                 throw new Error('the catalog came back empty');
++            const data = mergeCommunityFallback(online);
+             served = { etag: res.headers.get('etag'), modified: res.headers.get('last-modified'), data };
+             return data;
+         }
+diff --git a/lib/types/registry.d.ts b/lib/types/registry.d.ts
+index 598b1a8fe41a279a0a1c498610fc8ae5a04e61d9..eaf068b5c4be4022fbca24999fd29eacae533ed1 100644
+--- a/lib/types/registry.d.ts
++++ b/lib/types/registry.d.ts
+@@ -34,6 +34,13 @@ export interface Registry {
+     categories: Record<string, Record<string, string>>;
+     plugins: RegistryPlugin[];
+ }
++/** Reviewed legacy entries missing from the live market catalog. */
++export declare const COMMUNITY_FALLBACK_PLUGINS: readonly RegistryPlugin[];
++/**
++ * Add valid legacy fallback records while giving online name/repo/npm
++ * identities priority.
++ */
++export declare function mergeCommunityFallback(registry: Registry, fallback?: readonly RegistryPlugin[]): Registry;
+ /**
+  * Drop what we remember, so the next call is unconditional.
+  *
+diff --git a/src/registry.ts b/src/registry.ts
+index db69e9232e6d04155cf0e5a0f90254221474b6b7..3cd372a81b3e59907102fe66c6c3b035f723a29f 100644
+--- a/src/registry.ts
++++ b/src/registry.ts
+@@ -5,6 +5,7 @@
+  */
+ 
+ import { configuredProxy, marketFetch } from './net.ts'
++import { installTargetFor } from './sources.ts'
+ 
+ export interface RegistryPlugin {
+   name: string
+@@ -39,6 +40,219 @@ export interface Registry {
+   plugins: RegistryPlugin[]
+ }
+ 
++/**
++ * Reviewed entries retained from the former DSH community index that are not
++ * yet present in the live market catalog. They are additions to a freshly
++ * fetched catalog, never a replacement for it: a network failure still fails
++ * closed, while a future online entry with the same name, repository or npm
++ * package automatically takes precedence.
++ *
++ * The two tempting package-name substitutions that do not appear here are
++ * deliberate. `@linxin666/dsh-client-ui-skill-explorer` and the published
++ * `dsh-skill-fuzzy` resolve to different repositories from the community
++ * records, so using those npm names would install the wrong projects.
++ */
++export const COMMUNITY_FALLBACK_PLUGINS: readonly RegistryPlugin[] = [
++  {
++    name: 'dsh-chat-summary',
++    owner: 'v833',
++    url: 'https://github.com/v833/dsh-chat-summary',
++    category: 'session',
++    description: {
++      zh: '总结当前对话并导出为 Markdown / DOCX / PDF，可选 LLM 智能总结（用户自配 API Key）。',
++      en: 'Summarize the current conversation and export it as Markdown / DOCX / PDF, with optional LLM summarization using your own API key.',
++    },
++    install: 'dsh plugin --profile web add github:v833/dsh-chat-summary',
++    added: '2026-08-23',
++  },
++  {
++    name: 'deepseek-harness-auth',
++    owner: 'taichuy',
++    url: 'https://github.com/taichuy/deepseek-harness-auth',
++    category: 'security',
++    description: {
++      zh: '为 DSH Web 公网部署提供登录认证前置代理，支持账号密码、验证码、失败锁定和 IP/CIDR 白名单。',
++      en: 'An authentication proxy for public DSH Web deployments with password login, captcha, failed-attempt locking, and IP/CIDR allowlists.',
++    },
++    npm: 'deepseek-harness-auth',
++    install: 'dsh plugin --profile web add deepseek-harness-auth',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-memoir',
++    owner: 'Qinling-Melon-Farmers',
++    url: 'https://github.com/Qinling-Melon-Farmers/dsh-memoir',
++    category: 'memory',
++    description: {
++      zh: '项目持久化记忆与会话经验沉淀：memoir_record / memoir_read 工具（BM25 相关度排序检索）、每轮工作自动蒸馏、记忆诊断面板与跨项目全局检索，纯本地零外部依赖。',
++      en: 'Project persistent memory and session-lessons distillation: memoir_record / memoir_read tools with BM25-ranked retrieval, per-turn auto-distill, a memory diagnostics panel and cross-project search - fully local, no external dependency.',
++    },
++    npm: 'dsh-memoir',
++    install: 'dsh plugin --profile web add dsh-memoir',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-worktime-board',
++    owner: 'spacexun2',
++    url: 'https://github.com/spacexun2/dsh-worktime-board',
++    category: 'usage',
++    description: {
++      zh: 'DeepSeek Harness 工时统计 × 修仙养成：日/周/月/学年四档汇总 agent 活跃时长、token、输入与工具调用，十二重境界（炼气→宇宙洪荒）量化进度，纯本地存储。',
++      en: 'Worktime statistics meets cultivation: daily / weekly / monthly / yearly agent activity, token, input and tool-call summaries with a twelve-realm progression (Qi Refining to Cosmic Chaos), fully local.',
++    },
++    npm: 'dsh-worktime-board',
++    install: 'dsh plugin --profile web add dsh-worktime-board',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-skill-explorer',
++    owner: 'wingsky-1',
++    url: 'https://github.com/wingsky-1/dsh-skill-explorer',
++    category: 'skill',
++    description: {
++      zh: 'DSH 技能中心：按来源分级浏览已加载 skill（系统内置 / 项目 / 用户 / 自定义 / 运行时），支持启用/禁用、创建与删除（移入 .trash）。',
++      en: 'DSH skill center: browse loaded skills grouped by source (bundled / project / user / custom / runtime), with enable/disable, create and delete (move to .trash).',
++    },
++    install: 'dsh plugin --profile web add github:wingsky-1/dsh-skill-explorer',
++    added: '2026-08-23',
++    deprecated: true,
++  },
++  {
++    name: 'dsh-friendly-steps',
++    owner: 'dongwenxiu83-web',
++    url: 'https://github.com/dongwenxiu83-web/dsh-friendly-steps',
++    category: 'ui',
++    description: {
++      zh: '面向文字工作者的过程精简：纯 CSS 折叠 Think / 工具调用等技术过程行，右下角浮条「已完成 N 步」一键展开收起，失败步骤红色计数反馈；不注入 React 列表、无全量扫描，零侵入。',
++      en: "Writer-friendly process collapse: hides Think / tool-call rows via pure CSS behind a floating 'N steps done' pill with red failure counts and one-click expand/collapse. No foreign nodes in React lists, no full-DOM scans — zero interference.",
++    },
++    install: 'dsh plugin --profile web add github:dongwenxiu83-web/dsh-friendly-steps',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-palate',
++    owner: 'guo6x',
++    url: 'https://github.com/guo6x/dsh-palate',
++    category: 'tools',
++    description: {
++      zh: '会长大的眼：可积累的设计品味语料库（好/坏例子 + 编码原则），喂得越多评审越准；6 个 palate_* 工具（review/add/learn/list/principles/stats）+ 成长面板，node:sqlite + 人可读 Markdown 镜像，零运行时依赖。',
++      en: 'An eye that grows: an accumulated design-taste corpus (good/bad examples plus codified principles) that sharpens with every example you feed; six palate_* tools (review/add/learn/list/principles/stats) plus a growth panel, node:sqlite with human-readable Markdown mirrors, zero runtime dependencies.',
++    },
++    install: 'dsh plugin --profile web add github:guo6x/dsh-palate',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-history-tree',
++    owner: 'z953218350',
++    url: 'https://github.com/z953218350/dsh-history-tree',
++    category: 'session',
++    description: {
++      zh: '在聊天消息左侧提供 Codex 风格对话轮次时间线点阵与悬浮历史概览卡片，支持鱼眼放大动效与点击直达对应轮次。',
++      en: 'Codex-style conversation turn timeline rail and hover overview cards beside chat messages, with fish-eye magnification and click-to-jump navigation.',
++    },
++    npm: 'dsh-history-tree',
++    install: 'dsh plugin --profile web add dsh-history-tree',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-wsl-bridge',
++    owner: 'ch1bug',
++    url: 'https://github.com/ch1bug/dsh-wsl-bridge',
++    category: 'dev',
++    description: {
++      zh: '让 WSL 里的 agent 访问 Windows 侧：读写 C:\\ 文件、运行 .exe、Explorer 打开、wslpath 路径互转与盘符枚举（win_ls/read/write/run/open/path/drives）。',
++      en: 'Lets a WSL agent reach the Windows host: read/write C:\\ files, run .exe programs, open in Explorer, convert paths via wslpath and list drives (win_ls/read/write/run/open/path/drives).',
++    },
++    install: 'dsh plugin --profile web add github:ch1bug/dsh-wsl-bridge',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-mimo-agent-tools',
++    owner: 'ch1bug',
++    url: 'https://github.com/ch1bug/dsh-mimo-agent-tools',
++    category: 'vision',
++    description: {
++      zh: '把小米 MiMo API 封装为 agent 工具：联网搜索、图像/音频/视频理解、语音转写、语音合成与音色克隆（mimo_search/vision/audio/video/asr/tts/voiceclone）。',
++      en: 'Turns the Xiaomi MiMo API into agent tools: web search, image/audio/video understanding, speech-to-text, text-to-speech and voice cloning (mimo_search/vision/audio/video/asr/tts/voiceclone).',
++    },
++    install: 'dsh plugin --profile web add github:ch1bug/dsh-mimo-agent-tools',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-skill-fuzzy',
++    owner: 'ch1bug',
++    url: 'https://github.com/ch1bug/dsh-skill-fuzzy',
++    category: 'skill',
++    description: {
++      zh: 'Codex 风格模糊技能搜索：/bug、/diag、/regression 都能在 / 技能菜单里命中 diagnosing-bugs（名称子序列 + 描述连续子串匹配）。',
++      en: 'Codex-style fuzzy skill search: /bug, /diag and /regression all find diagnosing-bugs in the / skill menu (name subsequence + description substring matching).',
++    },
++    install: 'dsh plugin --profile web add github:ch1bug/dsh-skill-fuzzy',
++    added: '2026-08-23',
++  },
++  {
++    name: 'dsh-logicprobe',
++    owner: 'AmethystLuna',
++    url: 'https://github.com/AmethystLuna/logicprobe',
++    category: 'skill',
++    description: {
++      zh: 'AI 智能体声明核查技能：枚举设计文档与重构计划中的每个可验证声明，对照代码库事实逐条核验；行为类声明升级为逻辑原语验证（7 项结构检查 + 7 项对抗探针），重构前后模型对比做回归检测，输出 file:line 证据。',
++      en: 'Claim verification for AI coding agents: enumerate every verifiable claim in design docs and refactoring plans, verify against codebase facts, then escalate behavioral claims to logic-primitive verification (7 structural checks + 7 adversarial probes), with before/after model comparison for refactoring regression detection.',
++    },
++    install: 'dsh plugin --profile web add github:AmethystLuna/logicprobe',
++    added: '2026-08-23',
++  },
++]
++
++function normalizedRepository(url: string): string {
++  return url.trim().toLowerCase().replace(/\.git\/?$/u, '').replace(/\/+$/u, '')
++}
++
++function identities(plugin: Pick<RegistryPlugin, 'name' | 'url' | 'npm'>): string[] {
++  const keys = [`name:${plugin.name.trim().toLowerCase()}`, `repo:${normalizedRepository(plugin.url)}`]
++  if (typeof plugin.npm === 'string' && plugin.npm.trim() !== '') {
++    keys.push(`npm:${plugin.npm.trim().toLowerCase()}`)
++  }
++  return keys
++}
++
++function validFallback(plugin: RegistryPlugin, registry: Registry): boolean {
++  const target = installTargetFor(plugin)
++  return plugin.name.trim() !== ''
++    && plugin.owner.trim() !== ''
++    && plugin.description.en?.trim() !== ''
++    && plugin.description.zh?.trim() !== ''
++    && registry.categories[plugin.category] !== undefined
++    && target !== null
++    && plugin.install === `dsh plugin --profile web add ${target}`
++    && /^\d{4}-\d{2}-\d{2}$/u.test(plugin.added)
++}
++
++/**
++ * Add reviewed legacy records missing from a live catalog. Online records
++ * win on name, repository or npm identity, and malformed fallback records
++ * are ignored so they can never reach the install allowlist.
++ *
++ * @param registry - freshly fetched online catalog.
++ * @param fallback - injectable only for deterministic offline tests.
++ * @returns one deduplicated catalog consumed by search, categories, cards and installs.
++ */
++export function mergeCommunityFallback(
++  registry: Registry,
++  fallback: readonly RegistryPlugin[] = COMMUNITY_FALLBACK_PLUGINS,
++): Registry {
++  const merged = [...registry.plugins]
++  const known = new Set(merged.flatMap(identities))
++  for (const plugin of fallback) {
++    if (!validFallback(plugin, registry)) continue
++    const keys = identities(plugin)
++    if (keys.some(key => known.has(key))) continue
++    merged.push(plugin)
++    for (const key of keys) known.add(key)
++  }
++  return { ...registry, count: merged.length, plugins: merged }
++}
++
+ /**
+  * Where the curated list comes from. Overridable through the process
+  * environment ONLY — the layer-3 e2e points it at a local fixture catalog so
+@@ -141,8 +355,9 @@ export async function loadRegistry(): Promise<Registry> {
+         return served.data
+       }
+       if (!res.ok) throw new Error(`HTTP ${String(res.status)}`)
+-      const data = (await res.json()) as Registry
+-      if (!Array.isArray(data.plugins) || data.plugins.length === 0) throw new Error('the catalog came back empty')
++      const online = (await res.json()) as Registry
++      if (!Array.isArray(online.plugins) || online.plugins.length === 0) throw new Error('the catalog came back empty')
++      const data = mergeCommunityFallback(online)
+       served = { etag: res.headers.get('etag'), modified: res.headers.get('last-modified'), data }
+       return data
+     } catch (error) {

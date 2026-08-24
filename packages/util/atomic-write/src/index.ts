@@ -15,6 +15,39 @@ import { lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 /**
+ * A reader, antivirus scanner, or indexer can briefly hold the destination on
+ * Windows while a sibling is ready to replace it. Network filesystems can
+ * report the same busy-family errors on other hosts. Retrying the SAME rename
+ * preserves the atomic commit; the bounded deadline still returns the original
+ * filesystem failure when the destination is genuinely unwritable.
+ */
+const RENAME_RETRY_INITIAL_MS = 10
+const RENAME_RETRY_MAX_MS = 100
+const RENAME_RETRY_WINDOW_MS = 1_000
+
+/** Busy-family errors that can clear without changing either rename path. */
+function isTransientRenameFailure(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'
+}
+
+/** Rename one prepared sibling over its target, tolerating short-lived file locks. */
+async function replaceWithRetry(temp: string, filename: string): Promise<void> {
+  const deadline = Date.now() + RENAME_RETRY_WINDOW_MS
+  let delay = RENAME_RETRY_INITIAL_MS
+  for (;;) {
+    try {
+      await rename(temp, filename)
+      return
+    } catch (error) {
+      if (!isTransientRenameFailure(error) || Date.now() >= deadline) throw error
+    }
+    await new Promise(resolve => setTimeout(resolve, delay))
+    delay = Math.min(delay * 2, RENAME_RETRY_MAX_MS)
+  }
+}
+
+/**
  * Filesystem options for {@link writeFileAtomic}; `mode` is required so the
  * permission decision stays visible at every call site.
  */
@@ -56,7 +89,7 @@ export async function writeFileAtomic(filename: string, content: string, options
   const temp = `${filename}.${randomBytes(6).toString('hex')}.tmp`
   try {
     await writeFile(temp, content, { mode: options.mode, flag: 'wx' })
-    await rename(temp, filename)
+    await replaceWithRetry(temp, filename)
   } catch (error) {
     await rm(temp, { force: true })
     throw error

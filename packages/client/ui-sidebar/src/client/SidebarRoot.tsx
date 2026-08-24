@@ -56,6 +56,8 @@ export function SidebarRoot({
     return () => { window.clearTimeout(timer) }
   }, [collapsed])
   const wide = !collapsed || !settled
+  const desktopCarrier = typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('dsh-desktop') === '1'
 
   // Freeze the content at its expanded width while it fades out (collapsed
   // && wide): the sliding column then clips it instead of reflowing it. The
@@ -144,9 +146,11 @@ export function SidebarRoot({
                   fallback: (
                     <>
                       <span className={css.fallbackBrandName}>DSH Local Build</span>
-                      {process.env.DSH_CLIENT_COMMIT_HASH
-                        ? <span className={css.buildRevision}>{process.env.DSH_CLIENT_COMMIT_HASH}</span>
-                        : null}
+                      {process.env.DSH_CLIENT_VERSION
+                        ? <span className={css.buildVersion}>v{process.env.DSH_CLIENT_VERSION.replace(/^v/u, '')}</span>
+                        : process.env.DSH_CLIENT_COMMIT_HASH
+                          ? <span className={css.buildRevision}>{process.env.DSH_CLIENT_COMMIT_HASH}</span>
+                          : null}
                     </>
                   ),
                 })}
@@ -204,6 +208,9 @@ export function SidebarRoot({
         <div className={css.settingsArea}>
           {renderSlot('sidebar.settings', { wide })}
         </div>
+        {wide && desktopCarrier && (
+          <div className={clsx(css.desktopContact, css.wide)}>联系 QQ：38759674</div>
+        )}
       </div>
     </div>
   )

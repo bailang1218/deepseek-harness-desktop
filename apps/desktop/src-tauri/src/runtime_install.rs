@@ -47,7 +47,7 @@ fn required_directory(path: &Path, label: &str, problems: &mut Vec<String>) {
 }
 
 /// Return every concrete path that prevents this installation from being used.
-fn runtime_readiness_error(runtime_dir: &Path, require_marker: bool) -> Option<String> {
+fn runtime_readiness_error(runtime_dir: &Path, expected_marker: Option<&str>) -> Option<String> {
     let mut problems = Vec::new();
     match fs::metadata(runtime_dir) {
         Ok(metadata) if metadata.is_dir() => {}
@@ -133,13 +133,13 @@ fn runtime_readiness_error(runtime_dir: &Path, require_marker: bool) -> Option<S
         }
     }
 
-    if require_marker {
+    if let Some(expected_marker) = expected_marker {
         let marker = runtime_dir.join(".ready");
         match fs::read_to_string(&marker) {
-            Ok(contents) if contents == "ready\n" => {}
+            Ok(contents) if contents == expected_marker => {}
             Ok(_) => problems.push(format!(
-                "runtime readiness marker has invalid contents: {}",
-                marker.display()
+                "runtime readiness marker does not match the bundled runtime fingerprint: {}",
+                marker.display(),
             )),
             Err(error) => problems.push(format!(
                 "runtime readiness marker is missing or unreadable at {}: {error}",
@@ -151,21 +151,18 @@ fn runtime_readiness_error(runtime_dir: &Path, require_marker: bool) -> Option<S
     (!problems.is_empty()).then(|| problems.join("; "))
 }
 
-pub(super) fn runtime_is_ready(runtime_dir: &Path) -> bool {
-    if !matches!(fs::read(runtime_dir.join(".ready")), Ok(marker) if marker == b"ready\n") {
-        return false;
-    }
-    runtime_readiness_error(runtime_dir, true).is_none()
+pub(super) fn runtime_is_ready(runtime_dir: &Path, expected_marker: &str) -> bool {
+    runtime_readiness_error(runtime_dir, Some(expected_marker)).is_none()
 }
 
 fn wait_for_runtime_readiness(
     runtime_dir: &Path,
-    require_marker: bool,
+    expected_marker: Option<&str>,
     timeout: Duration,
 ) -> Result<(), String> {
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        match runtime_readiness_error(runtime_dir, require_marker) {
+        match runtime_readiness_error(runtime_dir, expected_marker) {
             None => return Ok(()),
             Some(_) if std::time::Instant::now() < deadline => {
                 thread::sleep(Duration::from_millis(100));
@@ -351,7 +348,7 @@ fn unique_nonce() -> u128 {
         .as_nanos()
 }
 
-fn write_ready_marker_atomic(destination: &Path) -> Result<(), String> {
+fn write_ready_marker_atomic(destination: &Path, marker_contents: &str) -> Result<(), String> {
     let marker = destination.join(".ready");
     let temporary = destination.join(format!(
         ".ready.tmp-{}-{}",
@@ -369,7 +366,7 @@ fn write_ready_marker_atomic(destination: &Path) -> Result<(), String> {
                     temporary.display()
                 )
             })?;
-        file.write_all(b"ready\n")
+        file.write_all(marker_contents.as_bytes())
             .and_then(|_| file.sync_all())
             .map_err(|error| {
                 format!(
@@ -403,10 +400,31 @@ fn remove_incomplete_target(target: &Path) -> Result<(), String> {
     })
 }
 
+fn runtime_ready_marker(fingerprint_path: &Path) -> Result<String, String> {
+    let raw = fs::read_to_string(fingerprint_path).map_err(|error| {
+        format!(
+            "bundled runtime fingerprint is missing or unreadable at {}: {error}",
+            fingerprint_path.display()
+        )
+    })?;
+    let fingerprint = raw.trim();
+    if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(format!(
+            "bundled runtime fingerprint is not a SHA-256 value at {}",
+            fingerprint_path.display()
+        ));
+    }
+    Ok(format!(
+        "ready-sha256:{}\n",
+        fingerprint.to_ascii_lowercase()
+    ))
+}
+
 fn prepare_runtime_once(
     archive_path: &Path,
     runtime_root: &Path,
     target: &Path,
+    ready_marker: &str,
     mut progress: impl FnMut(RuntimeProgress),
 ) -> Result<(), String> {
     remove_incomplete_target(target)?;
@@ -439,15 +457,15 @@ fn prepare_runtime_once(
         materialize_runtime_links(target, |completed, total| {
             progress(RuntimeProgress::Linking { completed, total });
         })?;
-        wait_for_runtime_readiness(target, false, Duration::from_secs(5)).map_err(|error| {
+        wait_for_runtime_readiness(target, None, Duration::from_secs(5)).map_err(|error| {
             format!("published runtime payload failed its readiness check: {error}")
         })?;
         // This is intentionally the final filesystem write. Readers never
         // accept a partially linked or only partly validated runtime.
-        write_ready_marker_atomic(target)?;
-        wait_for_runtime_readiness(target, true, Duration::from_secs(1)).map_err(|error| {
-            format!("published runtime failed its final readiness check: {error}")
-        })?;
+        write_ready_marker_atomic(target, ready_marker)?;
+        wait_for_runtime_readiness(target, Some(ready_marker), Duration::from_secs(1)).map_err(
+            |error| format!("published runtime failed its final readiness check: {error}"),
+        )?;
         Ok(())
     })();
 
@@ -476,6 +494,7 @@ pub(super) fn installed_runtime_dir(
             archive_path.display()
         ));
     }
+    let ready_marker = runtime_ready_marker(&resource_dir.join("runtime.tar.gz.sha256"))?;
 
     let data_dir = app
         .path()
@@ -495,7 +514,7 @@ pub(super) fn installed_runtime_dir(
         app.package_info().version,
         std::env::consts::ARCH
     ));
-    if runtime_is_ready(&target) {
+    if runtime_is_ready(&target, &ready_marker) {
         progress(RuntimeProgress::Ready);
         return Ok(target);
     }
@@ -505,12 +524,14 @@ pub(super) fn installed_runtime_dir(
         app.package_info().version,
         std::env::consts::ARCH
     ));
-    let Some(_lock_guard) = acquire_runtime_lock(&lock, &target, |state| progress(state))? else {
+    let Some(_lock_guard) =
+        acquire_runtime_lock(&lock, &target, &ready_marker, |state| progress(state))?
+    else {
         progress(RuntimeProgress::Ready);
         return Ok(target);
     };
 
-    if runtime_is_ready(&target) {
+    if runtime_is_ready(&target, &ready_marker) {
         progress(RuntimeProgress::Ready);
         return Ok(target);
     }
@@ -521,9 +542,13 @@ pub(super) fn installed_runtime_dir(
             progress(RuntimeProgress::Retrying);
             thread::sleep(Duration::from_millis(150));
         }
-        match prepare_runtime_once(&archive_path, &runtime_root, &target, |state| {
-            progress(state)
-        }) {
+        match prepare_runtime_once(
+            &archive_path,
+            &runtime_root,
+            &target,
+            &ready_marker,
+            |state| progress(state),
+        ) {
             Ok(()) => {
                 progress(RuntimeProgress::Ready);
                 return Ok(target);

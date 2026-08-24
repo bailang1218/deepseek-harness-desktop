@@ -12,6 +12,7 @@ import { attributionHeaders, contentHasImage, CONTEXT_WINDOW_EXCEEDED_CODE, isCo
 import type {
   GenerateOptions,
   LlmModelInfo,
+  LlmProviderBalance,
   LlmProviderInfo,
   LlmResolvedModelInfo,
   ModelModality,
@@ -26,7 +27,13 @@ import { serializeRequest, serializeRequestWithImages } from './serialize.ts'
 import type { RequestDefaults } from './serialize.ts'
 import { parseSse } from './sse.ts'
 import { translate } from './translate.ts'
-import type { WireError } from './types.ts'
+import type { WireBalanceInfo, WireBalanceResponse, WireError } from './types.ts'
+
+/** The only route whose account-balance capability this adapter exposes. */
+export const DEEPSEEK_OFFICIAL_PROVIDER = 'deepseek-official'
+
+/** Public first-party DeepSeek API base used by the balance endpoint. */
+export const PUBLIC_BASE_URL = 'https://api.deepseek.com'
 
 /** One optional model entry advertised by the direct-fetch adapter. */
 export interface DeepSeekCatalogModel {
@@ -142,6 +149,63 @@ function requestId(headers: Headers): ReturnType<typeof ProviderRequestId> | und
 }
 
 /**
+ * Whether a chat base URL is one of DeepSeek's first-party public spellings.
+ * @param value - candidate provider base URL.
+ * @returns true only for the public HTTPS host with an optional `/v1` path.
+ */
+export function isPublicDeepSeekBaseURL(value: string): boolean {
+  try {
+    const url = new URL(value)
+    const path = url.pathname.replace(/\/+$/u, '')
+    return url.protocol === 'https:'
+      && url.hostname === 'api.deepseek.com'
+      && url.port === ''
+      && url.username === ''
+      && url.password === ''
+      && url.search === ''
+      && url.hash === ''
+      && (path === '' || path === '/v1')
+  } catch {
+    return false
+  }
+}
+
+function wireBalanceInfo(value: unknown): value is WireBalanceInfo {
+  if (typeof value !== 'object' || value === null) return false
+  const info = value as Partial<WireBalanceInfo>
+  return (info.currency === 'CNY' || info.currency === 'USD')
+    && typeof info.total_balance === 'string'
+    && info.total_balance.length > 0
+    && typeof info.granted_balance === 'string'
+    && info.granted_balance.length > 0
+    && typeof info.topped_up_balance === 'string'
+    && info.topped_up_balance.length > 0
+}
+
+function parseBalanceResponse(value: unknown): LlmProviderBalance {
+  if (typeof value !== 'object' || value === null) {
+    throw new LlmError('DeepSeek balance response was not an object', 'MALFORMED_RESPONSE')
+  }
+  const response = value as Partial<WireBalanceResponse>
+  if (
+    typeof response.is_available !== 'boolean'
+    || !Array.isArray(response.balance_infos)
+    || !response.balance_infos.every(wireBalanceInfo)
+  ) {
+    throw new LlmError('DeepSeek balance response had invalid fields', 'MALFORMED_RESPONSE')
+  }
+  return {
+    isAvailable: response.is_available,
+    balanceInfos: response.balance_infos.map(info => ({
+      currency: info.currency,
+      totalBalance: info.total_balance,
+      grantedBalance: info.granted_balance,
+      toppedUpBalance: info.topped_up_balance,
+    })),
+  }
+}
+
+/**
  * Map an HTTP status to a stable LlmError code.
  * @param status - status of a non-2xx provider response.
  * @param error - parsed provider error body, when available.
@@ -223,6 +287,62 @@ export class DeepSeekAdapter extends LlmAdapter {
           },
         },
     })
+  }
+
+  override async providerBalance(
+    provider: string,
+    signal?: AbortSignal,
+  ): Promise<LlmProviderBalance | undefined> {
+    const connection = this.config.options()
+    // Never send a stored secret to a gateway merely because it speaks the
+    // DeepSeek chat protocol. Only the shipped route on the first-party host
+    // gets the account query; /v1 is accepted as an equivalent chat base.
+    if (provider !== DEEPSEEK_OFFICIAL_PROVIDER || !isPublicDeepSeekBaseURL(connection.baseURL)) {
+      return undefined
+    }
+    const apiKey = await this.config.resolveApiKey(connection)
+    let response: Response
+    try {
+      response = await fetch(`${PUBLIC_BASE_URL}/user/balance`, {
+        method: 'GET',
+        headers: {
+          'authorization': `Bearer ${apiKey}`,
+          'accept': 'application/json',
+          ...attributionHeaders(),
+        },
+        ...signal === undefined ? {} : { signal },
+      })
+    } catch (error: unknown) {
+      if (signal?.aborted === true) {
+        throw new LlmError('DeepSeek balance request was aborted', 'ABORTED', { cause: error })
+      }
+      throw new LlmError('DeepSeek balance request failed', 'TRANSPORT', { cause: error })
+    }
+    if (!response.ok) {
+      let message = `DeepSeek API error (HTTP ${response.status})`
+      let providerError: WireError['error']
+      try {
+        const parsed = await response.json() as WireError
+        providerError = parsed.error
+        if (providerError?.message) message = providerError.message
+      } catch {
+        // The status remains actionable when an intermediary returned non-JSON.
+      }
+      const delay = providerRetryAfterMs(response.headers.get('retry-after'))
+      const id = requestId(response.headers)
+      throw new LlmError(message, httpErrorCode(response.status, providerError), {
+        status: response.status,
+        ...delay === undefined ? {} : { providerRetryAfterMs: delay },
+        ...id === undefined ? {} : { requestId: id },
+      })
+    }
+    let value: unknown
+    try {
+      value = await response.json()
+    } catch (error: unknown) {
+      throw new LlmError('DeepSeek balance response was not valid JSON', 'MALFORMED_RESPONSE', { cause: error })
+    }
+    return parseBalanceResponse(value)
   }
 
   async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {

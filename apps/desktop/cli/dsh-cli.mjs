@@ -107,6 +107,7 @@ async function main() {
   const launchEnv = {
     ...process.env,
     DSH_HOME: dshHome,
+    DSH_INSTALL_ANCHOR: resolve(here, '../package.json'),
     DSH_PNPM_CLI: bundledPnpm,
   }
   const harness = new DeepSeekHarness({

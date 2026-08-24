@@ -142,12 +142,14 @@ function scriptedFace(overrides: {
   mutate?: ReturnType<typeof vi.fn>
   set?: ReturnType<typeof vi.fn>
   unset?: ReturnType<typeof vi.fn>
+  balance?: ReturnType<typeof vi.fn>
 } = {}) {
   const update = overrides.update ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const replace = overrides.replace ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const mutate = overrides.mutate ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const set = overrides.set ?? vi.fn(() => Promise.resolve(ok({})))
   const unset = overrides.unset ?? vi.fn(() => Promise.resolve(ok({})))
+  const balance = overrides.balance ?? vi.fn(() => Promise.resolve(ok({ supported: false as const })))
   const face = {
     llm: {
       providers: vi.fn(() => Promise.resolve(ok({
@@ -161,6 +163,7 @@ function scriptedFace(overrides: {
         ],
       }))),
       models: vi.fn(() => Promise.resolve(ok({ groups: [], failures: [] }))),
+      balance,
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: wireNamespaces() }))),
@@ -180,13 +183,13 @@ function scriptedFace(overrides: {
       unset,
     },
   }
-  return { face, update, replace, mutate, set, unset }
+  return { face, update, replace, mutate, set, unset, balance }
 }
 
 type WireFace = ConstructorParameters<typeof ModelsSettingsStore>[0]
 
 async function mountFace(scripted: ReturnType<typeof scriptedFace>) {
-  const { face, update, replace, mutate, set, unset } = scripted
+  const { face, update, replace, mutate, set, unset, balance } = scripted
   const mirror = new SettingsDescribeMirror(face as never)
   const controller = new ModelsSettingsStore(face as unknown as WireFace, settingsSchema, mirror)
   await controller.load()
@@ -198,7 +201,7 @@ async function mountFace(scripted: ReturnType<typeof scriptedFace>) {
     t,
   }
   const view = render(<ModelsSection {...injected} />)
-  return { view, face, update, replace, mutate, set, unset, controller, mirror }
+  return { view, face, update, replace, mutate, set, unset, balance, controller, mirror }
 }
 
 async function mountSection(overrides: Parameters<typeof scriptedFace>[0] = {}) {
@@ -246,6 +249,29 @@ describe('ModelsSection', () => {
     expect(screen.queryByText('Active')).toBeNull()
     expect(screen.queryByText('Inactive')).toBeNull()
     expect(screen.getByText(en.add)).toBeTruthy()
+  })
+
+  it('shows the official DeepSeek balance breakdown and refreshes it', async () => {
+    const balance = vi.fn(() => Promise.resolve(ok({
+      supported: true as const,
+      isAvailable: true,
+      balanceInfos: [{
+        currency: 'CNY',
+        totalBalance: '12.34',
+        grantedBalance: '2.34',
+        toppedUpBalance: '10.00',
+      }],
+    })))
+    const scripted = scriptedFace({ balance })
+    scripted.face.credentials.describe.mockImplementation((payload: { refs: string[] }) => Promise.resolve(ok({
+      credentials: Object.fromEntries(payload.refs.map(ref => [ref, { configured: true, writable: true }])),
+    })))
+    await mountFace(scripted)
+
+    expect(await screen.findByText(/¥12\.34 \(granted ¥2\.34 · topped up ¥10\.00\)/u)).toBeTruthy()
+    expect(balance).toHaveBeenCalledWith({ provider: 'deepseek-official' })
+    fireEvent.click(screen.getByRole('button', { name: en.balanceRefresh }))
+    await waitFor(() => { expect(balance).toHaveBeenCalledTimes(2) })
   })
 
   it('leaves the unkeyed provider a plain row once another provider is usable', async () => {

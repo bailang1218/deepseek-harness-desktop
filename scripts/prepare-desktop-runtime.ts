@@ -2,7 +2,7 @@
 
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import {
   chmod,
   copyFile,
@@ -18,7 +18,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn, spawnSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -30,9 +30,25 @@ import {
 } from './desktop-runtime.ts'
 
 const NODE_VERSION = '24.14.0'
+const ARCHIVED_WEB_BOOT_TIMEOUT_MS = 180_000
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const runtimeDir = join(root, 'apps/desktop/src-tauri/runtime')
 const runtimeArchive = join(root, 'apps/desktop/src-tauri/runtime.tar.gz')
+const runtimeArchiveFingerprint = `${runtimeArchive}.sha256`
+
+export async function sha256File(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  return hash.digest('hex')
+}
+
+/** Reject pnpm deploy targets inside the workspace, where pnpm may prune the source install. */
+export function assertExternalDeployDirectory(repositoryRoot: string, destination: string): void {
+  const relation = relative(resolve(repositoryRoot), resolve(destination))
+  if (relation === '' || (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))) {
+    throw new Error(`desktop runtime deploy directory must stay outside the workspace: ${destination}`)
+  }
+}
 
 interface RuntimeLink {
   path: string
@@ -267,17 +283,33 @@ const REQUIRED_WEB_BOOT_ENTRIES = [
   '@deepseek-ai/dsh-client-ui-workspace',
 ] as const
 
+const REQUIRED_DESKTOP_COMMUNITY_BOOT_ENTRIES = [
+  '@linxin666/dsh-web-ui-all',
+  'dshmarket',
+  'dsh-skill-hub',
+  'dsh-vision-recognizer',
+  'dsh-better-sidebar',
+  '@omdsh-dev/dsh-genui',
+  'dsh-at-file',
+] as const
+
 /** Assert that the served shell carries a usable client-plugin graph, not just HTTP 200 HTML. */
 export function assertRuntimeWebBootManifest(html: string): string[] {
-  const prefix = '<script>window.__DSH_BOOT__ = '
-  const start = html.indexOf(prefix)
-  const end = start < 0 ? -1 : html.indexOf('</script>', start + prefix.length)
-  if (start < 0 || end < 0) throw new Error('archived runtime Web UI did not inject window.__DSH_BOOT__')
+  const prefixes = [
+    '<script>globalThis["__DSH_BOOT__"] = ',
+    '<script>window.__DSH_BOOT__ = ',
+  ] as const
+  const prefix = prefixes.find(candidate => html.includes(candidate))
+  const start = prefix === undefined ? -1 : html.indexOf(prefix)
+  const end = start < 0 || prefix === undefined ? -1 : html.indexOf('</script>', start + prefix.length)
+  if (start < 0 || end < 0 || prefix === undefined) {
+    throw new Error('archived runtime Web UI did not inject the __DSH_BOOT__ global')
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(html.slice(start + prefix.length, end))
   } catch (error) {
-    throw new Error('archived runtime Web UI injected invalid window.__DSH_BOOT__ JSON', { cause: error })
+    throw new Error('archived runtime Web UI injected invalid __DSH_BOOT__ JSON', { cause: error })
   }
   if (typeof parsed !== 'object' || parsed === null || !Array.isArray((parsed as { entries?: unknown }).entries)) {
     throw new Error('archived runtime Web UI injected an invalid client-plugin graph')
@@ -303,6 +335,11 @@ export function assertRuntimeWebBootManifest(html: string): string[] {
     throw new Error(`archived runtime Web UI is missing required client plugin entries: ${missing.join(', ')}`)
   }
   return ids
+}
+
+/** Keep release-archive smoke boots inside the desktop host instead of opening a browser. */
+export function archivedRuntimeWebArgs(cli: string): string[] {
+  return [cli, 'web', '--port', '0', '--no-open']
 }
 
 function runPnpm(args: string[], cwd = root): string {
@@ -352,9 +389,11 @@ async function verifyRuntimeWeb(node: string, cli: string, cwd: string, workDir:
     CI: 'true',
     DSH_TELEMETRY_DISABLED: '1',
     DSH_HOME: dshHome,
+    DSH_INSTALL_ANCHOR: join(cwd, 'package.json'),
+    HINDSIGHT_DISABLED: '1',
   }
   delete environment.NODE_PATH
-  const child = spawn(node, [cli, 'web', '--port', '0'], {
+  const child = spawn(node, archivedRuntimeWebArgs(cli), {
     cwd,
     detached: process.platform !== 'win32',
     env: environment,
@@ -369,7 +408,10 @@ async function verifyRuntimeWeb(node: string, cli: string, cwd: string, workDir:
   child.stderr.on('data', append)
 
   try {
-    const deadline = Date.now() + 60_000
+    // The Windows cold-path probe runs immediately after extracting ~50k
+    // runtime entries. Defender and indexers can hold those newly-created files
+    // long enough to exceed a one-minute limit even though a warm boot succeeds.
+    const deadline = Date.now() + ARCHIVED_WEB_BOOT_TIMEOUT_MS
     let url: string | undefined
     while (Date.now() < deadline) {
       url = output.match(/dsh web: (http:\/\/127\.0\.0\.1:\d+)/)?.[1]
@@ -383,10 +425,14 @@ async function verifyRuntimeWeb(node: string, cli: string, cwd: string, workDir:
     const response = await fetch(url)
     if (!response.ok) throw new Error(`archived runtime Web UI returned HTTP ${response.status}`)
     const html = await response.text()
-    if (!html.includes('DeepSeek') && !html.includes('Harness')) {
-      throw new Error('archived runtime Web UI did not return the Harness application shell')
+    // Product copy and document titles may change between official Harness
+    // releases. The injected, complete client-plugin graph is the stable proof
+    // that this is the runnable application shell rather than a generic 200.
+    const ids = assertRuntimeWebBootManifest(html)
+    const missingCommunityEntries = REQUIRED_DESKTOP_COMMUNITY_BOOT_ENTRIES.filter(id => !ids.includes(id))
+    if (missingCommunityEntries.length > 0) {
+      throw new Error(`archived runtime Web UI is missing embedded community client entries: ${missingCommunityEntries.join(', ')}`)
     }
-    assertRuntimeWebBootManifest(html)
     if ((await readFile(probeMarker, 'utf8')).trim() !== 'profile-first') {
       throw new Error('archived runtime did not mount the profile-local extension probe')
     }
@@ -435,16 +481,19 @@ async function main(): Promise<void> {
   const archiveName = nodeArchiveName(NODE_VERSION, target)
   const workDir = await mkdtemp(join(tmpdir(), 'dsh-desktop-runtime-'))
   try {
+    const deployedAppDir = join(workDir, 'deployed-app')
+    assertExternalDeployDirectory(root, deployedAppDir)
     runPnpm([
       '--config.node-linker=hoisted',
       '--config.auto-install-peers=false',
       '--config.link-workspace-packages=true',
       '--config.package-import-method=copy',
       '--filter', '@deepseek-ai/dsh-desktop',
-      'deploy', '--prod', '--legacy', appDir,
+      'deploy', '--prod', '--legacy', deployedAppDir,
     ])
-    await restoreLegacyHoists(appDir)
-    await materializeDeployedLinks(appDir)
+    await restoreLegacyHoists(deployedAppDir)
+    await materializeDeployedLinks(deployedAppDir)
+    await cp(deployedAppDir, appDir, { recursive: true, force: true })
 
     const { archivePath, sha256 } = await downloadNode(archiveName, workDir)
     const extractDir = join(workDir, 'extract')
@@ -496,6 +545,7 @@ async function main(): Promise<void> {
     const archiveSource = join(workDir, 'archive-source')
     await materializeArchiveTree(runtimeDir, archiveSource, entries)
     await rm(runtimeArchive, { force: true })
+    await rm(runtimeArchiveFingerprint, { force: true })
     run('tar', [
       '-czf', runtimeArchive,
       '--no-recursion',
@@ -503,6 +553,7 @@ async function main(): Promise<void> {
       '-T', archiveList,
     ])
     assertPortableArchiveListing(run('tar', ['-tvzf', runtimeArchive], workDir))
+    await writeFile(runtimeArchiveFingerprint, `${await sha256File(runtimeArchive)}\n`)
 
     const verifyDir = join(workDir, 'verify')
     await mkdir(verifyDir)

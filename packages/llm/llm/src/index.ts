@@ -12,6 +12,7 @@ import type {
   LlmConfigurableProvider,
   LlmDiscoveredModel,
   LlmFailure,
+  LlmProviderBalance,
   LlmModelContext,
   LlmModelDiscoveryRequest,
   LlmModelInfo,
@@ -205,6 +206,20 @@ export abstract class LlmAdapter {
    */
   listModels(_provider: string): Promise<readonly LlmModelInfo[]> {
     return Promise.resolve([])
+  }
+
+  /**
+   * Read provider-owned account balance for one route. The default is
+   * unsupported so only adapters with a safe first-party endpoint opt in.
+   * @param _provider - one provider route owned by this adapter.
+   * @param _signal - caller cancellation for the account request.
+   * @returns detached balance data, or `undefined` when this route is unsupported.
+   */
+  providerBalance(
+    _provider: string,
+    _signal?: AbortSignal,
+  ): Promise<LlmProviderBalance | undefined> {
+    return Promise.resolve(undefined)
   }
 
   /**
@@ -605,6 +620,55 @@ export class LlmRuntime extends Service {
         ...inputModalities === undefined ? {} : { inputModalities },
       }
     })
+  }
+
+  /**
+   * Read and validate account balance from the adapter owning one route.
+   * Decimal strings stay strings so the UI never loses billing precision.
+   * @param provider - registered provider route to inspect.
+   * @param signal - optional cancellation for the provider request.
+   * @returns detached balance data, or `undefined` when unsupported.
+   */
+  async providerBalance(
+    provider: string,
+    signal?: AbortSignal,
+  ): Promise<LlmProviderBalance | undefined> {
+    const raw: unknown = await this.registration(provider).adapter.providerBalance(provider, signal)
+    if (raw === undefined) return undefined
+    if (typeof raw !== 'object' || raw === null) {
+      throw new LlmError(`adapter returned invalid balance metadata for provider "${provider}"`, 'INVALID_BALANCE')
+    }
+    const candidate = raw as { isAvailable?: unknown; balanceInfos?: unknown }
+    if (typeof candidate.isAvailable !== 'boolean' || !Array.isArray(candidate.balanceInfos)) {
+      throw new LlmError(`adapter returned invalid balance metadata for provider "${provider}"`, 'INVALID_BALANCE')
+    }
+    const seen = new Set<string>()
+    const balanceInfos = candidate.balanceInfos.map((value: unknown) => {
+      if (typeof value !== 'object' || value === null) {
+        throw new LlmError(`adapter returned invalid balance metadata for provider "${provider}"`, 'INVALID_BALANCE')
+      }
+      const info = value as Record<string, unknown>
+      const currency = info['currency']
+      const totalBalance = info['totalBalance']
+      const grantedBalance = info['grantedBalance']
+      const toppedUpBalance = info['toppedUpBalance']
+      if (
+        typeof currency !== 'string'
+        || currency.length === 0
+        || seen.has(currency)
+        || typeof totalBalance !== 'string'
+        || totalBalance.length === 0
+        || typeof grantedBalance !== 'string'
+        || grantedBalance.length === 0
+        || typeof toppedUpBalance !== 'string'
+        || toppedUpBalance.length === 0
+      ) {
+        throw new LlmError(`adapter returned invalid balance metadata for provider "${provider}"`, 'INVALID_BALANCE')
+      }
+      seen.add(currency)
+      return { currency, totalBalance, grantedBalance, toppedUpBalance }
+    })
+    return { isAvailable: candidate.isAvailable, balanceInfos }
   }
 
   /**

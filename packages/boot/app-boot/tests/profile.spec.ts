@@ -21,6 +21,7 @@ import {
   resolveProfileDir,
   writeProfileManifest,
 } from '../src/index.ts'
+import { installationResolutionParents } from '../src/profile.ts'
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'dsh-profile-'))
 
@@ -124,6 +125,21 @@ describe('registerInstallationModuleFallback', () => {
     expect(typeof hook.deregister).toBe('function')
     hook.deregister()
   })
+
+  it('indexes a package nested under an installation dependency from its resolving parent', () => {
+    const anchor = stageInstallation({ 'aggregate': { deps: { 'nested-fallback-probe': '0.0.0' } } })
+    const aggregate = join(anchor, '..', 'node_modules', 'aggregate')
+    const nested = join(aggregate, 'node_modules', 'nested-fallback-probe')
+    mkdirSync(nested, { recursive: true })
+    writeFileSync(join(nested, 'package.json'), JSON.stringify({
+      name: 'nested-fallback-probe',
+      version: '0.0.0',
+      type: 'module',
+      exports: './index.js',
+    }))
+    expect(installationResolutionParents(anchor).get('nested-fallback-probe'))
+      .toBe(join(aggregate, 'package.json'))
+  })
 })
 
 describe('loadProfile', () => {
@@ -201,6 +217,55 @@ describe('loadProfile', () => {
     expect(readProfileManifest('t', custom).dsh?.profile?.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-headless', 'custom-bundle',
     ])
+  })
+
+  it('composes carrier-owned bundles before profile plugins without rewriting or duplicating them', () => {
+    const anchor = stageInstallation({
+      '@deepseek-ai/dsh-base': { patch: '[]\n' },
+      '@deepseek-ai/dsh-web-app': { patch: '[]\n' },
+      'carrier-a': { patch: '[]\n' },
+      'carrier-b': { patch: '[]\n' },
+      'user-plugin': { patch: '[]\n' },
+    })
+    const appManifest = JSON.parse(readFileSync(anchor, 'utf8')) as {
+      dsh?: { installationProfiles?: Record<string, { bundles: string[] }> }
+    }
+    appManifest.dsh = {
+      installationProfiles: {
+        web: { bundles: ['carrier-a', 'carrier-b', 'carrier-a'] },
+      },
+    }
+    writeFileSync(anchor, JSON.stringify(appManifest))
+
+    const home = tmp()
+    const dir = resolveProfileDir('web', home)
+    initProfile(dir, [
+      '@deepseek-ai/dsh-base',
+      '@deepseek-ai/dsh-web-app',
+      'user-plugin',
+      'carrier-b',
+    ])
+    const before = readFileSync(join(dir, 'package.json'), 'utf8')
+    const profile = loadProfile('t', 'web', anchor, home)
+    expect(profile.layers.map(layer => layer.packageName)).toEqual([
+      '@deepseek-ai/dsh-base',
+      '@deepseek-ai/dsh-web-app',
+      'carrier-a',
+      'carrier-b',
+      'user-plugin',
+    ])
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+  })
+
+  it('fails loud when a carrier declares an invalid installation bundle name', () => {
+    const anchor = stageInstallation({
+      '@deepseek-ai/dsh-base': { patch: '[]\n' },
+      '@deepseek-ai/dsh-web-app': { patch: '[]\n' },
+    })
+    const appManifest = JSON.parse(readFileSync(anchor, 'utf8')) as Record<string, unknown>
+    appManifest.dsh = { installationProfiles: { web: { bundles: [''] } } }
+    writeFileSync(anchor, JSON.stringify(appManifest))
+    expect(() => loadProfile('t', 'web', anchor, tmp())).toThrow('contains an invalid bundle name')
   })
 
   it('fails loud when a listed bundle declares no dsh.bundle', () => {

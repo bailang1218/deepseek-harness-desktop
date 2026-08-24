@@ -1,5 +1,5 @@
 /** Page-store join: directory × namespaces × credentials, with last-good rows on failure. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RpcResponse } from '@deepseek-ai/dsh-api-remotes/client'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { settingsSchema } from './settings-schema.client.ts'
@@ -45,12 +45,24 @@ function api(overrides: {
   providers?: () => Promise<RpcResponse<{ providers: typeof DIRECTORY }>>
   describeSettings?: () => Promise<RpcResponse<{ writable: boolean; namespaces: typeof NAMESPACES }>>
   describeCredentials?: (refs: string[]) => Promise<RpcResponse<{ credentials: Record<string, unknown> }>>
+  balance?: (provider: string) => Promise<RpcResponse<{
+    supported: false
+  } | {
+    supported: true
+    isAvailable: boolean
+    balanceInfos: { currency: string; totalBalance: string; grantedBalance: string; toppedUpBalance: string }[]
+  }>>
 } = {}) {
   const seenRefs: string[][] = []
+  const seenBalances: string[] = []
   const face = {
     llm: {
       providers: overrides.providers ?? (() => Promise.resolve(ok({ providers: DIRECTORY }))),
       models: () => Promise.resolve(ok({ groups: [], failures: [] })),
+      balance: (payload: { provider: string }) => {
+        seenBalances.push(payload.provider)
+        return (overrides.balance ?? (() => Promise.resolve(ok({ supported: false as const }))))(payload.provider)
+      },
     },
     settings: {
       describe: overrides.describeSettings ?? (() => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: NAMESPACES }))),
@@ -69,7 +81,7 @@ function api(overrides: {
     },
   }
   const wire = face as never
-  return { face: wire, mirror: new SettingsDescribeMirror(wire), seenRefs }
+  return { face: wire, mirror: new SettingsDescribeMirror(wire), seenRefs, seenBalances }
 }
 
 describe('ModelsSettingsStore', () => {
@@ -165,6 +177,44 @@ describe('ModelsSettingsStore', () => {
     release?.()
     await Promise.all([first, second])
     expect(store.store.getSnapshot().status).toBe('ready')
+  })
+
+  it('queries only the configured official DeepSeek row and supports refresh', async () => {
+    const balance = vi.fn(() => Promise.resolve(ok({
+      supported: true as const,
+      isAvailable: true,
+      balanceInfos: [{
+        currency: 'CNY',
+        totalBalance: '12.34',
+        grantedBalance: '2.34',
+        toppedUpBalance: '10.00',
+      }],
+    })))
+    const { face, mirror, seenBalances } = api({
+      describeCredentials: refs => Promise.resolve(ok({
+        credentials: Object.fromEntries(refs.map(ref => [ref, { configured: true, writable: true }])),
+      })),
+      balance,
+    })
+    const store = new ModelsSettingsStore(face, settingsSchema, mirror)
+    await store.load()
+    await vi.waitFor(() => {
+      expect(store.store.getSnapshot().rows.find(row => row.entry.provider === 'deepseek-official')?.balance)
+        .toMatchObject({ kind: 'ready', isAvailable: true })
+    })
+    expect(seenBalances).toEqual(['deepseek-official'])
+    await store.refreshBalance()
+    expect(seenBalances).toEqual(['deepseek-official', 'deepseek-official'])
+    expect(balance).toHaveBeenCalledTimes(2)
+    expect(store.store.getSnapshot().rows.find(row => row.entry.provider === 'openai')?.balance).toBeUndefined()
+  })
+
+  it('does not ask for balance before the DeepSeek credential exists', async () => {
+    const { face, mirror, seenBalances } = api()
+    const store = new ModelsSettingsStore(face, settingsSchema, mirror)
+    await store.load()
+    await store.refreshBalance()
+    expect(seenBalances).toEqual([])
   })
 })
 

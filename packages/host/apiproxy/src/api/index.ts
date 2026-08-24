@@ -60,7 +60,10 @@ export type { EventsApi, MuxFrame, HostFrame, QueuedInboxItem, ToolCallView, Too
 export type { GoalsApi, GoalId, GoalRef } from './goals.ts'
 export type { SettingsApi, SettingsNamespaceView, SettingsPathOpView, SettingsSecretView } from './settings.ts'
 export type { CredentialsApi, CredentialView } from './credentials.ts'
-export type { ConfigurableProviderView, DiscoveredModelView, LlmApi } from './llm.ts'
+export type {
+  ConfigurableProviderView, DiscoveredModelView, LlmApi,
+  ProviderBalanceInfoView, ProviderBalanceView,
+} from './llm.ts'
 export type { DownloadsApi } from './downloads.ts'
 export type { ApprovalResponsePayload } from './approvals.ts'
 

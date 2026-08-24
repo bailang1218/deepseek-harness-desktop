@@ -20,6 +20,25 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
  */
 const PROBE_ROUTE = '\u0000probe'
 
+/** The only provider whose account balance the current UI requests. */
+const BALANCE_PROVIDER = 'deepseek-official'
+
+/** Asynchronous account-balance enrichment for the official DeepSeek row. */
+export type ProviderBalanceState =
+  | { kind: 'loading' }
+  | { kind: 'unsupported' }
+  | {
+    kind: 'ready'
+    isAvailable: boolean
+    balanceInfos: readonly {
+      currency: string
+      totalBalance: string
+      grantedBalance: string
+      toppedUpBalance: string
+    }[]
+  }
+  | { kind: 'error'; message: string }
+
 /** One provider row the page renders. */
 export interface ProviderRow {
   /** The directory entry (route id, display name, settings address, live state). */
@@ -32,6 +51,8 @@ export interface ProviderRow {
   apiKeyEnv: string | undefined
   /** Credential state for {@link apiKeyEnv}, once described. */
   credential: CredentialView | undefined
+  /** DeepSeek account balance; absent for every other provider and before a key exists. */
+  balance?: ProviderBalanceState
 }
 
 /** Page snapshot. */
@@ -114,6 +135,9 @@ export class ModelsSettingsStore {
   /** Latest load wins; an older response never overwrites a newer one. */
   private generation = 0
 
+  /** Latest balance request wins independently of provider-directory loads. */
+  private balanceGeneration = 0
+
   /**
    * @param api - the wire face (credentials/llm domains, and settings writes).
    * @param describeFace - the shared mirror's describe face (namespace views and writability).
@@ -134,6 +158,7 @@ export class ModelsSettingsStore {
    */
   async load(): Promise<void> {
     const generation = ++this.generation
+    ++this.balanceGeneration
     this.store.update((s) => { s.status = 'loading'; s.error = null })
     let providers: ConfigurableProviderView[]
     let writable: boolean
@@ -192,18 +217,57 @@ export class ModelsSettingsStore {
       }
     }
     if (generation !== this.generation) return
+    const joinedRows = rows.map(row => ({
+      ...row,
+      ...row.apiKeyEnv !== undefined && credentials[row.apiKeyEnv] !== undefined
+        ? { credential: credentials[row.apiKeyEnv] }
+        : {},
+    }))
     this.store.update((s) => {
       s.status = 'ready'
       s.error = null
       s.credentialError = credentialError
       s.writable = writable
-      s.rows = rows.map(row => ({
-        ...row,
-        ...row.apiKeyEnv !== undefined && credentials[row.apiKeyEnv] !== undefined
-          ? { credential: credentials[row.apiKeyEnv] }
-          : {},
-      }))
+      s.rows = joinedRows
       s.namespaces = namespaces
+    })
+    if (joinedRows.some(row => row.entry.provider === BALANCE_PROVIDER && providerUsable(row))) {
+      void this.refreshBalance()
+    }
+  }
+
+  /**
+   * Refresh only the official DeepSeek account balance. The call is an
+   * enrichment: provider/settings rows stay usable after a billing failure.
+   */
+  async refreshBalance(): Promise<void> {
+    const row = this.store.getSnapshot().rows.find(candidate => candidate.entry.provider === BALANCE_PROVIDER)
+    if (row === undefined || !providerUsable(row)) return
+    const generation = ++this.balanceGeneration
+    this.store.update((s) => {
+      s.rows = s.rows.map(candidate => candidate.entry.provider === BALANCE_PROVIDER
+        ? { ...candidate, balance: { kind: 'loading' } }
+        : candidate)
+    })
+    let balance: ProviderBalanceState
+    try {
+      const response = await this.api.llm.balance({ provider: BALANCE_PROVIDER })
+      if (!response.result.ok) throw new Error(response.result.error.message)
+      balance = response.result.value.supported
+        ? {
+          kind: 'ready',
+          isAvailable: response.result.value.isAvailable,
+          balanceInfos: response.result.value.balanceInfos,
+        }
+        : { kind: 'unsupported' }
+    } catch (error) {
+      balance = { kind: 'error', message: messageOf(error) }
+    }
+    if (generation !== this.balanceGeneration) return
+    this.store.update((s) => {
+      s.rows = s.rows.map(candidate => candidate.entry.provider === BALANCE_PROVIDER
+        ? { ...candidate, balance }
+        : candidate)
     })
   }
 }

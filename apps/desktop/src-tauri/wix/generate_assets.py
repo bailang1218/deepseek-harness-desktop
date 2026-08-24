@@ -10,12 +10,12 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent
 SCALE = 4
+WHALE_ICON = ROOT.parent / "icons" / "128x128@2x.png"
 
-PRIMARY = (40, 103, 240)  # #2867F0
-ELECTRIC = (59, 130, 246)  # #3B82F6
-BLUE_INDIGO = (89, 101, 242)  # #5965F2
-DEEP_INDIGO = (57, 73, 198)  # #3949C6
-ICE = (244, 247, 255)  # #F4F7FF
+INK = (15, 17, 20)  # #0F1114
+PANEL_TOP = (249, 249, 250)  # #F9F9FA
+PANEL_BOTTOM = (235, 237, 240)  # #EBEDF0
+LINE = (211, 214, 219)  # #D3D6DB
 WHITE = (255, 255, 255)
 
 
@@ -34,55 +34,42 @@ def vertical_gradient(size: tuple[int, int], top, bottom) -> Image.Image:
     return image
 
 
-def radial_glow(
-    canvas: Image.Image,
-    center: tuple[int, int],
-    radius: int,
-    color: tuple[int, int, int],
-    opacity: int,
-) -> None:
-    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    cx, cy = center
-    draw.ellipse(
-        (cx - radius // 3, cy - radius // 3, cx + radius // 3, cy + radius // 3),
-        fill=(*color, opacity),
-    )
-    layer = layer.filter(ImageFilter.GaussianBlur(radius // 2))
-    canvas.alpha_composite(layer)
+def whale_mark(width: int) -> Image.Image:
+    """Load the application's official whale silhouette and render it solid black."""
+    source = Image.open(WHALE_ICON).convert("RGBA")
+    alpha = source.getchannel("A")
+    bounds = alpha.getbbox()
+    if bounds is None:
+        raise ValueError(f"{WHALE_ICON.name} has no visible pixels")
+    alpha = alpha.crop(bounds)
+    height = round(width * alpha.height / alpha.width)
+    alpha = alpha.resize((width, height), Image.Resampling.LANCZOS)
+    mark = Image.new("RGBA", (width, height), (*INK, 255))
+    mark.putalpha(alpha)
+    return mark
+
+
+def paste_centered(canvas: Image.Image, image: Image.Image, center: tuple[int, int]) -> None:
+    x = center[0] - image.width // 2
+    y = center[1] - image.height // 2
+    canvas.alpha_composite(image, (x, y))
 
 
 def build_banner() -> Image.Image:
     width, height = 493 * SCALE, 58 * SCALE
     base = Image.new("RGBA", (width, height), (*WHITE, 255))
 
-    # Keep the native WiX heading area quiet and place the brand motion at the right.
+    # WiX paints heading copy on the left. Keep that area white and seat the
+    # official black whale in a quiet monochrome panel on the far right.
     overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     draw.polygon(
-        [(350 * SCALE, 0), (493 * SCALE, 0), (493 * SCALE, height), (324 * SCALE, height)],
-        fill=(*ICE, 255),
+        [(377 * SCALE, 0), (493 * SCALE, 0), (493 * SCALE, height), (352 * SCALE, height)],
+        fill=(*PANEL_TOP, 255),
     )
+    draw.line((365 * SCALE, 0, 340 * SCALE, height), fill=(*LINE, 150), width=SCALE)
     base.alpha_composite(overlay)
-    radial_glow(base, (431 * SCALE, 14 * SCALE), 54 * SCALE, ELECTRIC, 180)
-    radial_glow(base, (468 * SCALE, 48 * SCALE), 58 * SCALE, BLUE_INDIGO, 155)
-
-    marks = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    mark_draw = ImageDraw.Draw(marks)
-    mark_draw.rounded_rectangle(
-        (420 * SCALE, 10 * SCALE, 462 * SCALE, 52 * SCALE),
-        radius=13 * SCALE,
-        outline=(*PRIMARY, 230),
-        width=2 * SCALE,
-    )
-    mark_draw.arc(
-        (429 * SCALE, 18 * SCALE, 453 * SCALE, 43 * SCALE),
-        205,
-        520,
-        fill=(*DEEP_INDIGO, 235),
-        width=3 * SCALE,
-    )
-    base.alpha_composite(marks)
+    paste_centered(base, whale_mark(43 * SCALE), (443 * SCALE, 29 * SCALE))
     return base.convert("RGB").resize((493, 58), Image.Resampling.LANCZOS)
 
 
@@ -90,55 +77,48 @@ def build_dialog() -> Image.Image:
     width, height = 493 * SCALE, 312 * SCALE
     base = Image.new("RGBA", (width, height), (*WHITE, 255))
 
-    # WiX draws welcome/completion copy on the right; all high-contrast artwork stays left.
-    panel = vertical_gradient((154 * SCALE, height), PRIMARY, DEEP_INDIGO).convert("RGBA")
+    # WiX draws welcome/completion copy on the right; all artwork stays inside
+    # the 154 px brand rail shared by the default installer pages.
+    panel = vertical_gradient((154 * SCALE, height), PANEL_TOP, PANEL_BOTTOM).convert("RGBA")
     base.alpha_composite(panel, (0, 0))
+    rail = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(rail)
+    draw.line((153 * SCALE, 0, 153 * SCALE, height), fill=(*LINE, 255), width=SCALE)
+    base.alpha_composite(rail)
 
-    fade = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    fade_draw = ImageDraw.Draw(fade)
-    for x in range(154 * SCALE, 220 * SCALE):
-        amount = (x - 154 * SCALE) / (66 * SCALE)
-        color = blend(ICE, WHITE, amount)
-        fade_draw.line((x, 0, x, height), fill=(*color, 255))
-    fade_draw.rectangle((220 * SCALE, 0, width, height), fill=(*WHITE, 255))
-    base.alpha_composite(fade)
+    # A restrained white tile keeps the silhouette crisp on every Windows
+    # display profile and replaces the stock blue installer artwork entirely.
+    shadow = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    shadow_draw = ImageDraw.Draw(shadow)
+    shadow_draw.rounded_rectangle(
+        (24 * SCALE, 83 * SCALE, 130 * SCALE, 189 * SCALE),
+        radius=29 * SCALE,
+        fill=(0, 0, 0, 42),
+    )
+    shadow = shadow.filter(ImageFilter.GaussianBlur(7 * SCALE))
+    base.alpha_composite(shadow)
 
-    radial_glow(base, (57 * SCALE, 64 * SCALE), 88 * SCALE, ELECTRIC, 230)
-    radial_glow(base, (123 * SCALE, 246 * SCALE), 115 * SCALE, BLUE_INDIGO, 205)
-
-    # Text-free, scalable brand motif: orbit, core and a forward-moving light trail.
-    motif = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(motif)
-    draw.rounded_rectangle(
-        (38 * SCALE, 105 * SCALE, 116 * SCALE, 183 * SCALE),
-        radius=25 * SCALE,
-        fill=(255, 255, 255, 28),
-        outline=(255, 255, 255, 210),
+    tile = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    tile_draw = ImageDraw.Draw(tile)
+    tile_draw.rounded_rectangle(
+        (24 * SCALE, 79 * SCALE, 130 * SCALE, 185 * SCALE),
+        radius=29 * SCALE,
+        fill=(*WHITE, 255),
+        outline=(*LINE, 255),
+        width=SCALE,
+    )
+    tile_draw.line(
+        (43 * SCALE, 220 * SCALE, 111 * SCALE, 220 * SCALE),
+        fill=(*INK, 230),
         width=2 * SCALE,
     )
-    draw.ellipse(
-        (56 * SCALE, 123 * SCALE, 98 * SCALE, 165 * SCALE),
-        outline=(255, 255, 255, 235),
-        width=4 * SCALE,
+    tile_draw.line(
+        (57 * SCALE, 229 * SCALE, 97 * SCALE, 229 * SCALE),
+        fill=(*LINE, 255),
+        width=SCALE,
     )
-    draw.arc(
-        (64 * SCALE, 131 * SCALE, 90 * SCALE, 157 * SCALE),
-        205,
-        520,
-        fill=(255, 255, 255, 245),
-        width=4 * SCALE,
-    )
-    draw.line(
-        (26 * SCALE, 211 * SCALE, 119 * SCALE, 211 * SCALE),
-        fill=(255, 255, 255, 150),
-        width=2 * SCALE,
-    )
-    draw.line(
-        (48 * SCALE, 222 * SCALE, 132 * SCALE, 222 * SCALE),
-        fill=(255, 255, 255, 90),
-        width=2 * SCALE,
-    )
-    base.alpha_composite(motif)
+    base.alpha_composite(tile)
+    paste_centered(base, whale_mark(78 * SCALE), (77 * SCALE, 132 * SCALE))
     return base.convert("RGB").resize((493, 312), Image.Resampling.LANCZOS)
 
 

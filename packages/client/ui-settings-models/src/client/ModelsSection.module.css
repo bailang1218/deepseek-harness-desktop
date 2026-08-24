@@ -124,6 +124,35 @@
   margin-left: auto;
 }
 
+.balanceLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.balanceText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.balanceLabel {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+}
+
+.balanceError {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.balanceLine .linkButton {
+  flex: none;
+  margin-left: auto;
+}
+
 /* `box-sizing` on every control here: the app has no global border-box reset,
    so without it the outlined variants stand 2px taller than the filled ones
    they sit beside (Cancel next to Apply, Edit next to Delete). */

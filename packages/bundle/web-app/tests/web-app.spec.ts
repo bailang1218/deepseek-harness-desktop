@@ -36,6 +36,7 @@ let dist: string | undefined
 beforeEach(() => {
   vi.stubEnv('SSH_CONNECTION', '')
   vi.stubEnv('SSH_TTY', '')
+  vi.stubEnv('DSH_DESKTOP', '')
 })
 
 afterEach(() => {
@@ -211,6 +212,22 @@ describe('web-app runtime glue', () => {
     apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: false, trustedHosts: [] }))
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(log).toHaveBeenCalledWith('dsh web: http://127.0.0.1:4567')
+    expect(openBrowser).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
+  })
+
+  it('never hands the Web UI to a system browser when the native desktop host owns it', async () => {
+    vi.stubEnv('DSH_DESKTOP', '1')
+    stageDist()
+    const ctx = new Context()
+    ctx.provide('webServer', fakeHttpServer().server)
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const openBrowser = vi.fn(async () => {})
+    internals.openBrowser = openBrowser
+    apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: false, trustedHosts: [] }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(log).toHaveBeenCalledWith('dsh web: http://127.0.0.1:4567')
+    expect(log).not.toHaveBeenCalledWith('dsh web: opening the default browser; pass --no-open to disable')
     expect(openBrowser).not.toHaveBeenCalled()
     await ctx.fiber.dispose()
   })

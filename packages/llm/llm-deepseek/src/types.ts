@@ -167,3 +167,17 @@ export interface WireUsage {
 export interface WireError {
   error?: { message?: string; type?: string; code?: string }
 }
+
+/** One official `GET /user/balance` currency bucket. */
+export interface WireBalanceInfo {
+  currency: 'CNY' | 'USD'
+  total_balance: string
+  granted_balance: string
+  topped_up_balance: string
+}
+
+/** Official DeepSeek account-balance response. */
+export interface WireBalanceResponse {
+  is_available: boolean
+  balance_infos: WireBalanceInfo[]
+}

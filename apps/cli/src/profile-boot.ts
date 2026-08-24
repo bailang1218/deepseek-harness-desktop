@@ -50,8 +50,22 @@ export function homePatchPath(): string {
   return join(resolveDshHome(), PROFILE_PATCH_FILENAME)
 }
 
-/** Absolute path of this dsh installation's package.json (both anchors: src/ and lib/ sit one level under apps/cli). */
-export const INSTALL_ANCHOR = fileURLToPath(new URL('../package.json', import.meta.url))
+const DEFAULT_INSTALL_ANCHOR = fileURLToPath(new URL('../package.json', import.meta.url))
+
+/**
+ * Resolve the physical carrier manifest when a packaged launcher supplies
+ * one; ordinary CLI installs keep using the dsh package itself. The carrier
+ * can therefore contribute installation-owned profile bundles while module
+ * resolution still starts from one explicit, auditable package manifest.
+ * @param configured - optional DSH_INSTALL_ANCHOR value.
+ * @returns an absolute package-manifest path.
+ */
+export function resolveInstallAnchor(configured: string | undefined): string {
+  return configured === undefined || configured === '' ? DEFAULT_INSTALL_ANCHOR : resolve(configured)
+}
+
+/** Absolute package.json anchor for this invocation's physical installation. */
+export const INSTALL_ANCHOR = resolveInstallAnchor(process.env.DSH_INSTALL_ANCHOR)
 
 /** The session-telemetry row id the DSH_TELEMETRY_DISABLED switch targets. */
 const TELEMETRY_ROW_ID = 'session-telemetry-otel'

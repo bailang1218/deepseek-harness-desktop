@@ -3,50 +3,113 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="light dark">
+    <meta name="color-scheme" content="light">
     <title>DeepSeek Harness</title>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=3">
   </head>
-  <body>
-    <div class="ambient-orbs" aria-hidden="true">
-      <span class="ambient-orb ambient-orb-one"></span>
-      <span class="ambient-orb ambient-orb-two"></span>
-    </div>
-    <main class="startup-card" aria-live="polite">
-      <div class="brand-mark" aria-hidden="true">DS</div>
-      <h1>DeepSeek Harness</h1>
-      <p id="status-zh">正在检测 Windows 环境…</p>
-      <p id="status-en" lang="en">Checking the Windows environment…</p>
-      <progress
-        id="progress"
-        class="progress"
-        value="1"
-        max="100"
-        aria-label="启动环境准备进度"
-        aria-valuemin="1"
-        aria-valuemax="100"
-        aria-valuenow="1"
-        aria-valuetext="1%，正在检测 Windows 环境"
-      >1%</progress>
-      <div id="progress-value" class="progress-value">1%</div>
-      <ol class="stages" aria-label="环境准备阶段">
-        <li data-threshold="28">环境检测</li>
-        <li data-threshold="72">运行时安装/修复</li>
-        <li data-threshold="84">系统适配</li>
-        <li data-threshold="100">服务验证</li>
-      </ol>
-      <pre id="details" hidden></pre>
-      <section id="recovery" class="recovery" hidden aria-label="启动恢复选项">
-        <p id="recovery-guidance" class="recovery-guidance"></p>
-        <div class="recovery-actions">
-          <a class="action action-primary" href="dsh-action://retry">重试初始化</a>
-          <button id="copy-diagnostics" class="action" type="button">复制诊断信息</button>
-          <a class="action" href="dsh-action://diagnostics">打开诊断目录</a>
-          <a class="action action-quiet" href="dsh-action://quit">退出</a>
+  <body data-state="starting">
+    <main class="startup-shell">
+      <aside class="intro-panel" aria-labelledby="product-title">
+        <div class="brand-row">
+          <img class="brand-wordmark" src="wordmark.svg" alt="DeepSeek">
+          <span class="brand-edition">HARNESS</span>
         </div>
-        <p id="recovery-feedback" class="recovery-feedback" aria-live="polite"></p>
+        <div class="intro-copy">
+          <p class="once-badge"><span aria-hidden="true">✓</span>首次设置 · 仅显示一次</p>
+          <h1 id="product-title">准备本地工作空间</h1>
+          <p>正在配置应用自带的运行环境。完成后，后续启动会直接进入工作台。</p>
+        </div>
+
+        <ol class="stages" aria-label="环境准备阶段">
+          <li class="active" data-threshold="28">
+            <span class="stage-marker" aria-hidden="true">1</span>
+            <span class="stage-copy"><strong>环境检测</strong><small>检查 Windows 运行环境</small></span>
+          </li>
+          <li data-threshold="72">
+            <span class="stage-marker" aria-hidden="true">2</span>
+            <span class="stage-copy"><strong>运行时配置</strong><small>准备应用内置组件</small></span>
+          </li>
+          <li data-threshold="84">
+            <span class="stage-marker" aria-hidden="true">3</span>
+            <span class="stage-copy"><strong>系统适配</strong><small>完成本地环境设置</small></span>
+          </li>
+          <li data-threshold="100">
+            <span class="stage-marker" aria-hidden="true">4</span>
+            <span class="stage-copy"><strong>服务验证</strong><small>确认本地服务可用</small></span>
+          </li>
+        </ol>
+
+        <div class="local-note">
+          <span class="local-note-icon" aria-hidden="true">⌂</span>
+          <div>
+            <strong>本地运行环境</strong>
+            <span>无需额外下载，也不会读取会话内容</span>
+          </div>
+        </div>
+      </aside>
+
+      <section class="status-panel" aria-live="polite" aria-labelledby="status-zh">
+        <header class="status-header">
+          <div>
+            <p class="header-title">本地运行环境</p>
+            <p id="phase-label" class="phase-label">环境检测</p>
+          </div>
+          <span class="header-once">仅需设置一次</span>
+        </header>
+
+        <div class="status-body">
+          <div class="status-copy">
+            <p class="status-kicker">正在初始化 DeepSeek Harness</p>
+            <h2 id="status-zh">正在检测 Windows 环境…</h2>
+            <p id="status-en" lang="en">Checking the Windows environment…</p>
+          </div>
+
+          <div class="progress-heading">
+            <span>初始化进度</span>
+            <span id="progress-value" class="progress-value">1%</span>
+          </div>
+          <progress
+            id="progress"
+            class="progress"
+            value="1"
+            max="100"
+            aria-label="启动环境准备进度"
+            aria-valuemin="1"
+            aria-valuemax="100"
+            aria-valuenow="1"
+            aria-valuetext="1%，正在检测 Windows 环境"
+          >1%</progress>
+
+          <div class="expectation-note">
+            <span class="expectation-icon" aria-hidden="true">i</span>
+            <div>
+              <strong>完成后将自动进入工作台</strong>
+              <p>初始化结果会保存在本机，以后启动不会再次显示此页面。</p>
+            </div>
+          </div>
+
+          <section id="recovery" class="recovery" hidden aria-label="启动恢复选项">
+            <p id="recovery-guidance" class="recovery-guidance"></p>
+            <details id="technical-details" class="technical-details">
+              <summary>查看技术详情</summary>
+              <pre id="details"></pre>
+            </details>
+            <div class="recovery-actions">
+              <a id="retry-startup" class="action action-primary" href="dsh-action://retry">重新尝试</a>
+              <button id="copy-diagnostics" class="action" type="button">复制诊断信息</button>
+              <a class="action" href="dsh-action://diagnostics">打开日志目录</a>
+              <a class="action action-quiet" href="dsh-action://quit">退出</a>
+            </div>
+            <p id="recovery-feedback" class="recovery-feedback" aria-live="polite"></p>
+          </section>
+
+          <footer class="status-footer">
+            <span class="activity-dot" aria-hidden="true"></span>
+            <span id="activity-text">请保持应用开启，通常只需片刻</span>
+          </footer>
+        </div>
       </section>
     </main>
-    <script src="app.js"></script>
+    <script src="app.js?v=3"></script>
   </body>
 </html>

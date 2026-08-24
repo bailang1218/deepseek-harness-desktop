@@ -53,6 +53,15 @@ allowBuilds:
   # The Python runtime deploy includes the reviewed workspace postinstall that
   # restores the executable bit on node-pty's macOS spawn helper.
   '@deepseek-ai/dsh-subprocess-local@file:packages/subprocess/subprocess-local': true
+  # The Web UI aggregate can use Cloudflare Quick Tunnels, but this wrapper's
+  # postinstall downloads an unchecksummed `latest` binary. Keep the feature
+  # available for an explicitly supplied CLOUDFLARED_BIN without executing
+  # that mutable download during a reproducible desktop build.
+  cloudflared: false
+  # ssh2 works in pure JavaScript. Its own native crypto build and the optional
+  # cpu-features binding are accelerators, not correctness requirements.
+  cpu-features: false
+  ssh2: false
 
 minimumReleaseAgeExclude:
   # Fresh pi-ai releases carry the model catalog updates that are the whole
@@ -67,6 +76,37 @@ minimumReleaseAgeExclude:
   - node-addon-require-builtin-win32-ia32-msvc@0.1.4
   - node-addon-require-builtin-win32-x64-msvc@0.1.4
   - node-addon-require-builtin@0.1.4
+  # The X-post bundle is intentionally pinned to this reviewed release set.
+  # These entries are fresh, so pnpm records the explicit policy exception;
+  # lockfile integrity hashes still make subsequent installs deterministic.
+  - '@linxin666/dsh-chat-recovery@0.2.7'
+  - '@linxin666/dsh-client-ui-aionui-panel@0.2.7'
+  - '@linxin666/dsh-client-ui-community-plugins@0.2.7'
+  - '@linxin666/dsh-client-ui-git-graph@0.2.7'
+  - '@linxin666/dsh-client-ui-plugin-manager@0.2.7'
+  - '@linxin666/dsh-client-ui-skill-explorer@0.2.7'
+  - '@linxin666/dsh-client-ui-skin-center@0.2.7'
+  - '@linxin666/dsh-client-ui-task-board@0.2.7'
+  - '@linxin666/dsh-client-ui-web-ui-settings@0.2.7'
+  - '@linxin666/dsh-desktop-launcher@0.2.7'
+  - '@linxin666/dsh-liangshen@0.2.7'
+  - '@linxin666/dsh-pet@0.2.7'
+  - '@linxin666/dsh-remote-web-ui@0.2.7'
+  - '@linxin666/dsh-skins@0.2.7'
+  - '@linxin666/dsh-ssh@0.2.7'
+  - '@linxin666/dsh-tool-describe-image@0.2.7'
+  - '@linxin666/dsh-web-ui-all@0.2.7'
+  - dsh-vision-recognizer@0.2.0
+  - dshmarket@1.17.1
+  - dsh-skill-hub@0.2.5
 
 patchedDependencies:
+  # Keep reviewed community UI/runtime corrections reproducible for desktop
+  # installs and deployed runtime bundles.
+  '@linxin666/dsh-client-ui-skin-center@0.2.7': patches/@linxin666__dsh-client-ui-skin-center@0.2.7.patch
+  '@linxin666/dsh-client-ui-task-board@0.2.7': patches/@linxin666__dsh-client-ui-task-board@0.2.7.patch
+  '@linxin666/dsh-pet@0.2.7': patches/@linxin666__dsh-pet@0.2.7.patch
+  '@linxin666/dsh-web-ui-all@0.2.7': patches/@linxin666__dsh-web-ui-all@0.2.7.patch
+  '@omdsh-dev/dsh-genui@0.8.7': patches/@omdsh-dev__dsh-genui@0.8.7.patch
+  dshmarket@1.17.1: patches/dshmarket@1.17.1.patch
   node-pty@1.2.0-beta.15: patches/node-pty@1.2.0-beta.15.patch

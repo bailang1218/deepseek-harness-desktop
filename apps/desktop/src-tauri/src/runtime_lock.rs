@@ -193,11 +193,12 @@ fn try_acquire_lock(lock: &Path) -> Result<Option<RuntimeLock>, String> {
 pub(super) fn acquire_runtime_lock(
     lock: &Path,
     target: &Path,
+    expected_marker: &str,
     mut progress: impl FnMut(RuntimeProgress),
 ) -> Result<Option<RuntimeLock>, String> {
     let deadline = std::time::Instant::now() + LOCK_WAIT_LIMIT;
     loop {
-        if runtime_is_ready(target) {
+        if runtime_is_ready(target, expected_marker) {
             return Ok(None);
         }
         if lock.exists() && lock_is_abandoned(lock) {

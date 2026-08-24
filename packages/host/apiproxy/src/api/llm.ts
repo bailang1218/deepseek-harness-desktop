@@ -31,6 +31,23 @@ export interface ConfigurableProviderView {
   declared?: boolean
 }
 
+/** One currency bucket in a provider account-balance response. */
+export interface ProviderBalanceInfoView {
+  currency: string
+  totalBalance: string
+  grantedBalance: string
+  toppedUpBalance: string
+}
+
+/** Account-balance result; unsupported routes return no billing facts. */
+export type ProviderBalanceView =
+  | { supported: false }
+  | {
+    supported: true
+    isAvailable: boolean
+    balanceInfos: ProviderBalanceInfoView[]
+  }
+
 /** Llm-domain unary methods (the map keys llm.* of RpcMethodMap). */
 export interface LlmApi {
   /**
@@ -47,6 +64,17 @@ export interface LlmApi {
    * failures ride `failures` without failing the sound groups.
    */
   models(request: RpcRequest<{}>): Promise<RpcResponse<{ groups: ModelProviderGroup[]; failures: ModelCatalogFailure[] }>>
+
+  /**
+   * Read account balance through a registered provider adapter. This is a
+   * privileged configuration-plane call because it uses a stored credential
+   * and returns account billing state. Unsupported routes answer explicitly
+   * without issuing a provider request.
+   */
+  balance(
+    request: RpcRequest<{ provider: string }>,
+    signal?: AbortSignal,
+  ): Promise<RpcResponse<ProviderBalanceView>>
 
   /**
    * Interrogate a provider endpoint the configuration surface is still

@@ -24,7 +24,7 @@
 
 import { createRequire, registerHooks, type ModuleHooks } from 'node:module'
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -51,6 +51,12 @@ export interface DshProfileManifest {
   bundles?: string[]
 }
 
+/** Installation-owned layers a carrier app composes into one named profile. */
+export interface DshInstallationProfileManifest {
+  /** Ordered bundle layers carried by this installation. */
+  bundles?: string[]
+}
+
 /**
  * The profile-launcher slice of the `dsh`-owned package.json section. A
  * manifest may declare both roles; other consumers own additional keys.
@@ -60,6 +66,8 @@ export interface DshManifestSection {
   bundle?: DshBundleManifest
   /** Profile metadata consumed by the profile launcher. */
   profile?: DshProfileManifest
+  /** Carrier-owned profile layers resolved from the physical installation. */
+  installationProfiles?: Record<string, DshInstallationProfileManifest>
 }
 
 /** The slice of package.json both profiles and bundles use. */
@@ -243,8 +251,9 @@ export function healProfilesModuleFallback(installAnchor: string, home: string =
       // A declared-but-uninstalled dependency cannot be a loader-visible
       // plugin; skip it rather than fail the whole boot.
       if (dir === undefined) continue
-      links.set(dep, dir)
-      const manifestPath = join(dir, 'package.json')
+      const physicalDir = realpathSync(dir)
+      links.set(dep, physicalDir)
+      const manifestPath = join(physicalDir, 'package.json')
       queue.push({ anchor: manifestPath, manifest: JSON.parse(readFileSync(manifestPath, 'utf8')) as ProfileManifest })
     }
   }
@@ -313,6 +322,42 @@ function normalizeShippedProfile(name: string, dir: string, manifest: ProfileMan
 }
 
 /**
+ * Merge carrier-owned layers after the shipped template prefix and before
+ * profile-managed plugins. Exact duplicates are moved into the carrier-owned
+ * block rather than mounted twice. Keeping these layers out of the writable
+ * profile manifest lets a desktop update add or remove bundled features
+ * without rewriting a person's dependencies or patch layer.
+ */
+function withInstallationBundles(
+  name: string,
+  profileBundles: readonly string[],
+  installManifest: ProfileManifest,
+): string[] {
+  const declared = installManifest.dsh?.installationProfiles?.[name]?.bundles ?? []
+  const installationBundles: string[] = []
+  for (const bundle of declared) {
+    if (typeof bundle !== 'string' || bundle === '') {
+      throw new Error(`dsh: installation profile ${JSON.stringify(name)} contains an invalid bundle name`)
+    }
+    if (!installationBundles.includes(bundle)) installationBundles.push(bundle)
+  }
+  if (installationBundles.length === 0) return [...profileBundles]
+
+  const carried = new Set(installationBundles)
+  const remaining = profileBundles.filter(bundle => !carried.has(bundle))
+  const template = new Set(PROFILE_TEMPLATES[name] ?? [])
+  let insertionIndex = 0
+  while (insertionIndex < remaining.length && template.has(remaining[insertionIndex] ?? '')) {
+    insertionIndex += 1
+  }
+  return [
+    ...remaining.slice(0, insertionIndex),
+    ...installationBundles,
+    ...remaining.slice(insertionIndex),
+  ]
+}
+
+/**
  * Resolve a package's root directory from one anchor without depending on the
  * package exporting `./package.json` (`require.resolve` would need that):
  * probe the require resolution paths for a directory holding the named
@@ -328,6 +373,31 @@ function packageDirFromAnchor(anchor: string, packageName: string): string | und
     if (existsSync(join(candidate, 'package.json'))) return candidate
   }
   return undefined
+}
+
+/**
+ * Map every package in an installation's dependency closure to the manifest
+ * that resolves it. Retaining the parent anchor matters under pnpm's isolated
+ * linker: a transitive dependency may exist only beside its direct consumer,
+ * not in the carrier's top-level node_modules.
+ * @param installAnchor - absolute package manifest anchoring the installation.
+ * @returns package names mapped to the manifest that resolves each dependency.
+ */
+export function installationResolutionParents(installAnchor: string): Map<string, string> {
+  const appManifest = JSON.parse(readFileSync(installAnchor, 'utf8')) as ProfileManifest
+  const parents = new Map<string, string>()
+  const queue: { anchor: string; manifest: ProfileManifest }[] = [{ anchor: installAnchor, manifest: appManifest }]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const dep of [...Object.keys(next.manifest.dependencies ?? {}), ...Object.keys(next.manifest.peerDependencies ?? {})]) {
+      if (parents.has(dep)) continue
+      const dir = packageDirFromAnchor(next.anchor, dep)
+      if (dir === undefined) continue
+      parents.set(dep, next.anchor)
+      const manifestPath = join(realpathSync(dir), 'package.json')
+      queue.push({ anchor: manifestPath, manifest: JSON.parse(readFileSync(manifestPath, 'utf8')) as ProfileManifest })
+    }
+  }
+  return parents
 }
 
 /** Return an npm package root for a bare specifier; paths and builtins have none. */
@@ -357,23 +427,16 @@ function isModuleNotFound(error: unknown): boolean {
  * @returns a deregistration handle retained for the invocation lifetime.
  */
 export function registerInstallationModuleFallback(installAnchor: string): ModuleHooks {
-  const installParentURL = pathToFileURL(installAnchor).href
-  const installed = new Map<string, boolean>()
-  const isInstalled = (packageRoot: string): boolean => {
-    const cached = installed.get(packageRoot)
-    if (cached !== undefined) return cached
-    const present = packageDirFromAnchor(installAnchor, packageRoot) !== undefined
-    installed.set(packageRoot, present)
-    return present
-  }
+  const resolutionParents = installationResolutionParents(installAnchor)
   return registerHooks({
     resolve(specifier, context, nextResolve) {
       try {
         return nextResolve(specifier, context)
       } catch (error) {
         const packageRoot = packageRootOf(specifier)
-        if (!isModuleNotFound(error) || packageRoot === undefined || !isInstalled(packageRoot)) throw error
-        return nextResolve(specifier, { ...context, parentURL: installParentURL })
+        const parent = packageRoot === undefined ? undefined : resolutionParents.get(packageRoot)
+        if (!isModuleNotFound(error) || parent === undefined) throw error
+        return nextResolve(specifier, { ...context, parentURL: pathToFileURL(parent).href })
       }
     },
   })
@@ -433,8 +496,9 @@ export function loadProfile(
     initProfile(dir, template)
   }
   const manifest = normalizeShippedProfile(name, dir, readProfileManifest(binName, dir))
+  const installManifest = JSON.parse(readFileSync(installAnchor, 'utf8')) as ProfileManifest
   // A hand-written profile manifest may omit the dsh section entirely.
-  const bundles = manifest.dsh?.profile?.bundles ?? []
+  const bundles = withInstallationBundles(name, manifest.dsh?.profile?.bundles ?? [], installManifest)
   const layers = bundles.map((packageName): ProfileLayer => {
     const packageDir = resolveBundleDir(binName, packageName, installAnchor, dir)
     const bundleManifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as ProfileManifest

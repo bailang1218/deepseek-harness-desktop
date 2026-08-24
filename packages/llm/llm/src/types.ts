@@ -148,6 +148,26 @@ export interface LlmProviderInfo {
   name: string
 }
 
+/** One currency bucket returned by a provider's account-balance endpoint. */
+export interface LlmBalanceInfo {
+  /** ISO-like provider currency code (DeepSeek currently returns CNY or USD). */
+  currency: string
+  /** Total usable balance, preserved as the provider's decimal string. */
+  totalBalance: string
+  /** Promotional or granted balance included in {@link totalBalance}. */
+  grantedBalance: string
+  /** User-funded balance included in {@link totalBalance}. */
+  toppedUpBalance: string
+}
+
+/** Provider-owned account balance. Absence means this adapter/route does not support the query. */
+export interface LlmProviderBalance {
+  /** Whether the provider currently considers this account able to make API calls. */
+  isAvailable: boolean
+  /** Balances grouped by currency in provider order. */
+  balanceInfos: readonly LlmBalanceInfo[]
+}
+
 /** Merge-extensible provider model modality vocabulary. */
 export interface ModelModalityMap {
   text: 'text'

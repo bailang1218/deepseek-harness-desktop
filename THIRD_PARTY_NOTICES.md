@@ -38,7 +38,9 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@earendil-works/pi-ai`](https://github.com/earendil-works/pi) | MIT |
 | [`@joplin/turndown-plugin-gfm`](https://github.com/laurent22/joplin-turndown-plugin-gfm) | MIT |
 | [`@jridgewell/gen-mapping`](https://github.com/jridgewell/sourcemaps) | MIT |
+| [`@linxin666/dsh-web-ui-all`](https://github.com/zhu1090093659/dsh-web-ui) | Apache-2.0 |
 | [`@modelcontextprotocol/sdk`](https://github.com/modelcontextprotocol/typescript-sdk) | MIT |
+| [`@omdsh-dev/dsh-genui`](https://github.com/omdsh-dev/dsh-genui) | MIT |
 | [`@openai/codex`](https://github.com/openai/codex) | Apache-2.0 |
 | [`@opentelemetry/api`](https://github.com/open-telemetry/opentelemetry-js) | Apache-2.0 |
 | [`@opentelemetry/api-logs`](https://github.com/open-telemetry/opentelemetry-js) | Apache-2.0 |
@@ -50,12 +52,18 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@standard-schema/spec`](https://github.com/standard-schema/standard-schema) | MIT |
 | [`@tanstack/react-virtual`](https://github.com/TanStack/virtual) | MIT |
 | [`@types/mdast`](https://github.com/DefinitelyTyped/DefinitelyTyped) | MIT |
+| [`@vectorize-io/hindsight-coding-agents`](https://github.com/vectorize-io/hindsight) | MIT |
 | [`@vscode/ripgrep`](https://github.com/microsoft/vscode-ripgrep) | MIT |
 | [`anser`](https://github.com/IonicaBizau/anser) | MIT |
 | [`chokidar`](https://github.com/paulmillr/chokidar) | MIT |
 | [`clsx`](https://github.com/lukeed/clsx) | MIT |
 | [`commander`](https://github.com/tj/commander.js) | MIT |
 | [`diff`](https://github.com/kpdecker/jsdiff) | BSD-3-Clause |
+| [`dsh-at-file`](https://github.com/omdsh-dev/dsh-at-file) | MIT |
+| [`dsh-better-sidebar`](https://github.com/omdsh-dev/DSH-better-sidebar) | MIT |
+| [`dsh-skill-hub`](https://github.com/cheshireez/dsh-skill-hub) | MIT |
+| [`dsh-vision-recognizer`](https://github.com/kaixinbaba/dsh-vision-recognizer) | MIT |
+| [`dshmarket`](https://github.com/dsh-market/dsh-market) | MIT |
 | [`e2b`](https://github.com/e2b-dev/e2b) | MIT |
 | [`eventsource-parser`](https://github.com/rexxars/eventsource-parser) | MIT |
 | [`fflate`](https://github.com/101arrowz/fflate) | MIT |
@@ -96,6 +104,12 @@ External packages that a workspace package resolves at runtime. The tier covers 
 
 pnpm applies local patches to the following packages at install time, so shipped artifacts carry modified copies; each patch file is the complete record of the modification:
 
+- `@linxin666/dsh-client-ui-skin-center@0.2.7` — [`patches/@linxin666__dsh-client-ui-skin-center@0.2.7.patch`](patches/@linxin666__dsh-client-ui-skin-center@0.2.7.patch)
+- `@linxin666/dsh-client-ui-task-board@0.2.7` — [`patches/@linxin666__dsh-client-ui-task-board@0.2.7.patch`](patches/@linxin666__dsh-client-ui-task-board@0.2.7.patch)
+- `@linxin666/dsh-pet@0.2.7` — [`patches/@linxin666__dsh-pet@0.2.7.patch`](patches/@linxin666__dsh-pet@0.2.7.patch)
+- `@linxin666/dsh-web-ui-all@0.2.7` — [`patches/@linxin666__dsh-web-ui-all@0.2.7.patch`](patches/@linxin666__dsh-web-ui-all@0.2.7.patch)
+- `@omdsh-dev/dsh-genui@0.8.7` — [`patches/@omdsh-dev__dsh-genui@0.8.7.patch`](patches/@omdsh-dev__dsh-genui@0.8.7.patch)
+- `dshmarket@1.17.1` — [`patches/dshmarket@1.17.1.patch`](patches/dshmarket@1.17.1.patch)
 - `node-pty@1.2.0-beta.15` — [`patches/node-pty@1.2.0-beta.15.patch`](patches/node-pty@1.2.0-beta.15.patch)
 
 ## Official Claude Code platform payloads

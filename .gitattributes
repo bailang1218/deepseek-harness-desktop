@@ -8,6 +8,10 @@
 
 *.pdf binary
 
+# Unified patches use a leading space for context (including blank context
+# lines); those format bytes are not source indentation or trailing whitespace.
+patches/*.patch -whitespace
+
 # Pairing records are generated from the three confirmed owner-blob pairs.
 # The worktree-local installer registers the fail-closed driver command.
 *.i18n.yaml merge=dsh-translation-pairing

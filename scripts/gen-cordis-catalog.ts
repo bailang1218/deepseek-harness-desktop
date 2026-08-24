@@ -245,6 +245,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   LlmModelReasoningInfo: 'llm-streaming.md',
   LlmResolvedModelInfo: 'llm-streaming.md',
   LlmFailure: 'llm-streaming.md',
+  LlmBalanceInfo: 'llm-streaming.md',
+  LlmProviderBalance: 'llm-streaming.md',
   LlmModelInfo: 'llm-streaming.md',
   LlmProviderInfo: 'llm-streaming.md',
   LlmConfigurableProvider: 'llm-streaming.md',

@@ -55,6 +55,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
+  padding: 24px;
 }
 
 .mask {
@@ -74,9 +76,11 @@
   position: relative;
   z-index: 1;
   display: flex;
-  width: 800px;
-  height: min(800px, calc(100vh - 48px));
-  max-width: calc(100vw - 48px);
+  box-sizing: border-box;
+  width: min(800px, 100%);
+  height: min(800px, 100%);
+  max-width: 100%;
+  max-height: 100%;
   border-radius: 24px;
   overflow: hidden;
   background: var(--dsw-alias-bg-layer-2);
@@ -163,6 +167,7 @@
 .content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -174,17 +179,23 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  height: 54px;
+  min-height: 54px;
+  height: auto;
+  min-width: 0;
+  flex-wrap: wrap;
   padding: 20px 14px 8px 10px;
   box-sizing: border-box;
 }
 
 .actions {
   min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
   margin-left: auto;
 }
 
@@ -213,6 +224,141 @@
   min-height: 0;
   padding: 0 24px 24px;
   overflow-y: auto;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* Third-party settings cards currently ship 100%-wide headers with inline
+   padding but without border-box sizing. Keep those plugin-owned children
+   within the settings column until they expose a semantic layout hook. */
+.options :global([class*='_headerStatic']),
+.options :global([class*='_cardHeaderStatic']) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.options > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keep the settings surface inside the viewport when the desktop window is
+   narrower than the design reference. The old fixed 800px canvas left the
+   content column wider than the viewport, so right-aligned values and header
+   actions were painted outside the dialog instead of becoming scrollable. */
+@media (max-width: 720px) {
+  .overlay {
+    padding: 16px;
+  }
+
+  .panel {
+    border-radius: 18px;
+  }
+
+  .nav {
+    width: 180px;
+    padding: 18px 8px 0;
+  }
+
+  .navCell {
+    padding-right: 12px;
+    padding-left: 10px;
+  }
+
+  .header {
+    padding: 16px 12px 8px 8px;
+  }
+
+  .options {
+    padding-right: 18px;
+    padding-bottom: 18px;
+    padding-left: 18px;
+  }
+}
+
+@media (max-width: 680px) {
+  .overlay {
+    padding: 8px;
+  }
+
+  .panel {
+    flex-direction: column;
+    border-radius: 14px;
+  }
+
+  .nav {
+    width: 100%;
+    padding: 10px 10px 6px;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--dsw-alias-separator-primary);
+  }
+
+  .navTitle {
+    flex: none;
+    padding: 0 6px;
+  }
+
+  .navList {
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+
+  .navCell {
+    flex: none;
+    width: auto;
+    max-width: 180px;
+    padding: 8px 10px;
+  }
+
+  .header {
+    padding: 10px 10px 6px;
+  }
+
+  .options {
+    padding: 0 14px 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .nav {
+    gap: 6px;
+    padding: 8px 8px 5px;
+  }
+
+  .navTitle {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .navCell {
+    max-width: 150px;
+    gap: 6px;
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+
+  .header {
+    padding-top: 10px;
+  }
+
+  .options {
+    padding-right: 12px;
+    padding-bottom: 12px;
+    padding-left: 12px;
+  }
+}
+
+@media (max-height: 680px) {
+  .overlay {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
 }
 
 /* Visually-hidden text seat (close button accessible name from slot content). */

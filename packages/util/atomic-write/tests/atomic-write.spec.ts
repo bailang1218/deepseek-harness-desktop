@@ -4,7 +4,11 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { withFileLock, writeFileAtomic } from '../src/index.ts'
 
-const state = vi.hoisted(() => ({ failLockCreateWithEPERM: false }))
+const state = vi.hoisted(() => ({
+  failLockCreateWithEPERM: false,
+  renameFailures: 0,
+  renameCalls: 0,
+}))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
@@ -17,11 +21,21 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return (actual.writeFile as (path: unknown, ...args: never[]) => Promise<void>)(path, ...rest)
     }) as typeof actual.writeFile,
+    rename: (async (...args: Parameters<typeof actual.rename>) => {
+      state.renameCalls += 1
+      if (state.renameFailures > 0) {
+        state.renameFailures -= 1
+        throw Object.assign(new Error('EPERM: injected transient replacement lock'), { code: 'EPERM' })
+      }
+      return actual.rename(...args)
+    }) as typeof actual.rename,
   }
 })
 
 afterEach(() => {
   state.failLockCreateWithEPERM = false
+  state.renameFailures = 0
+  state.renameCalls = 0
 })
 
 async function scratch(): Promise<string> {
@@ -56,6 +70,19 @@ describe('writeFileAtomic', () => {
     await writeFileAtomic(target, 'new', { mode: 0o600 })
     expect(await readFile(target, 'utf8')).toBe('new')
     if (process.platform !== 'win32') expect((await stat(target)).mode & 0o777).toBe(0o600)
+  })
+
+  it('retries a transient destination lock without abandoning the atomic replacement', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'doc.yaml')
+    await writeFile(target, 'old')
+    state.renameFailures = 2
+
+    await writeFileAtomic(target, 'new', { mode: 0o600 })
+
+    expect(state.renameCalls).toBe(3)
+    expect(await readFile(target, 'utf8')).toBe('new')
+    expect((await readdir(dir)).filter(entry => entry.includes('.tmp'))).toEqual([])
   })
 
   it('replaces a symlinked target itself without writing through to the referent', async () => {

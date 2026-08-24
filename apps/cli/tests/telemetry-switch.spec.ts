@@ -1,5 +1,6 @@
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { resolveTelemetryPatch } from '../src/profile-boot.ts'
+import { resolveInstallAnchor, resolveTelemetryPatch } from '../src/profile-boot.ts'
 
 describe('resolveTelemetryPatch', () => {
   it('preserves the configured telemetry mode when the hard-disable switch is unset or empty', () => {
@@ -18,5 +19,12 @@ describe('resolveTelemetryPatch', () => {
     // privacy switch has nothing to disable and generates no patch.
     expect(resolveTelemetryPatch('1', false)).toBeUndefined()
     expect(resolveTelemetryPatch(undefined, false)).toBeUndefined()
+  })
+})
+
+describe('resolveInstallAnchor', () => {
+  it('accepts an explicit carrier manifest and ignores an empty override', () => {
+    expect(resolveInstallAnchor('carrier/package.json')).toBe(resolve('carrier/package.json'))
+    expect(resolveInstallAnchor('').endsWith(join('apps', 'cli', 'package.json'))).toBe(true)
   })
 })

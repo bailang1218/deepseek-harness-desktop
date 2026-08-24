@@ -43,6 +43,7 @@ export {
   resolveProfileDir,
   writeProfileManifest,
   type DshBundleManifest,
+  type DshInstallationProfileManifest,
   type DshManifestSection,
   type DshProfileManifest,
   type Profile,

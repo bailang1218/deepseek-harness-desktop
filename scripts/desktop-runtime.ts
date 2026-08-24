@@ -1,4 +1,7 @@
 /** Target-specific Node distribution data used by the desktop runtime builder. */
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+
 export interface DesktopTarget {
   /** Rust target triple consumed by Tauri and Cargo. */
   triple: string
@@ -84,4 +87,25 @@ export function checksumForArchive(shasums: string, archiveName: string): string
     if (hash !== undefined && name === archiveName && /^[a-f0-9]{64}$/.test(hash)) return hash
   }
   throw new Error(`Node.js SHASUMS256.txt does not contain ${archiveName}`)
+}
+
+/**
+ * Choose a stable Cargo target directory outside a WiX-unsafe checkout path.
+ * Tauri 2.11 escapes resource paths in generated WiX XML but leaves several
+ * generated EXE/artwork paths literal, so `&`, `<`, and `>` in the target path
+ * make candle reject an otherwise valid installer source.
+ */
+export function wixStagingCargoTargetDirectory(
+  repositoryRoot: string,
+  temporaryDirectory: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const defaultTargetDirectory = join(repositoryRoot, 'apps/desktop/src-tauri/target')
+  if (platform !== 'win32' || !/[&<>]/u.test(defaultTargetDirectory)) return undefined
+  const fingerprint = createHash('sha256').update(repositoryRoot).digest('hex').slice(0, 12)
+  const staged = join(temporaryDirectory, `dsh-desktop-target-${fingerprint}`)
+  if (/[&<>]/u.test(staged)) {
+    throw new Error(`temporary Cargo target path is not WiX-safe: ${staged}`)
+  }
+  return staged
 }

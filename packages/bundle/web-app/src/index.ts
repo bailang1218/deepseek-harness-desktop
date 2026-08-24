@@ -227,7 +227,12 @@ export function apply(ctx: Context, config: Config): void {
   const runtime = resolveLanTrust(ctx.webServer.host, config.trustedHosts)
   // The loopback URL belongs to this host. Under SSH, the operator reaches it
   // through a local forwarding address that this process cannot derive.
-  const handoffBrowser = config.openBrowser && !launchedThroughSsh(ctx)
+  // The native desktop host owns the visible WebView. Treat its explicit
+  // process marker as a hard boundary so a stale profile/default can never
+  // hand the loopback URL to the system browser during initialization.
+  const handoffBrowser = config.openBrowser
+    && process.env.DSH_DESKTOP !== '1'
+    && !launchedThroughSsh(ctx)
   // Release dependent rows only after bind-dependent trust has been sampled once.
   ctx.provide(WEB_RUNTIME_SERVICE, runtime)
   ctx.plugin(FrontendStatic, { distIndex: internals.resolveDistIndex() })

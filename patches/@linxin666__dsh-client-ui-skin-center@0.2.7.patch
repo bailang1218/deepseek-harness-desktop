@@ -1,0 +1,971 @@
+diff --git a/lib/client.js b/lib/client.js
+index 1e9fc497c304ec54896f3bad15a5371216892f12..08fd4f2b078fc6fb3028c914bf86c9119f62b735 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -15,16 +15,18 @@ window.__ModuleLoader__.load({
+ 		* controllers (skin-controller and wallpaper) report their mount state
+ 		* through setSceneBackdropActive(); this module folds them into ONE body /
+ 		* html marker `data-dsh-backdrop-active` and installs the shared composer
+-		* seat neutralizer that keys on it.
++		* card frost that keys on it.
+ 		*
+ 		* The composer seat paints an opaque base fade under the input card (rc.8: a
+ 		* linear gradient to --dsw-alias-bg-base, z-index 7; some builds additionally
+ 		* use a ::before with backdrop-filter). While ANY backdrop art is visible the
+-		* fade would hide it behind the input area, so the official mask is
+-		* neutralized uniformly for skins and wallpapers alike (issue #747 direction).
++		* fade also prevents transcript rows from showing through a sticky composer,
++		* so skin-owned masks stay intact. Wallpaper Engine has a separate scoped
++		* neutralizer because its own blur controls require the wallpaper to remain
++		* sharp under the seat.
+ 		*
+-		* Readability after the mask is gone comes from the input card itself
+-		* ([data-composer-card], the official shell's stable card anchor): the card
++		* The input card itself ([data-composer-card], the official shell's stable
++		* card anchor) keeps its translucent tint and adds configurable frost: the card
+ 		* keeps its own translucent tint (--dsw-specific-* tokens, not a hardcoded
+ 		* opacity) and gains a configurable backdrop blur (default INPUT_FROST_BLUR_PX). The blur
+ 		* occludes the backdrop art and any message content scrolling under the
+@@ -111,10 +113,11 @@ window.__ModuleLoader__.load({
+ 			doc.documentElement?.removeAttribute(CONVERSATION_CONTENT_ATTR);
+ 		}
+ 		/**
+-		* Install the shared composer-seat neutralizer, keyed by head presence so a
+-		* cleared head (tests) or a re-mount re-creates it. Without the marker the
+-		* rules are inert, so the style can outlive a single mount without changing
+-		* any other look.
++		* Install the shared composer-card blur, keyed by head presence so a cleared
++		* head (tests) or a re-mount re-creates it. Skin-owned composer-seat masks
++		* must remain intact: they keep transcript text from painting through the
++		* sticky composer. Wallpaper Engine has its own narrowly-scoped seat
++		* neutralizer in WallpaperController.
+ 		*/
+ 		function ensureSceneNeutralizer(doc) {
+ 			if (doc.head === null) return;
+@@ -122,10 +125,6 @@ window.__ModuleLoader__.load({
+ 			const style = doc.createElement("style");
+ 			style.setAttribute(SCENE_NEUTRALIZER_ATTR, "");
+ 			style.textContent = `
+-    html[data-dsh-backdrop-active] [data-composer-seat]::before {
+-      background: none !important;
+-      backdrop-filter: none !important;
+-    }
+     html[data-dsh-backdrop-active][data-dsh-conversation-content] [data-composer-card] {
+       backdrop-filter: blur(var(--dsh-input-card-blur, 10px)) !important;
+       -webkit-backdrop-filter: blur(var(--dsh-input-card-blur, 10px)) !important;
+@@ -1447,6 +1446,206 @@ window.__ModuleLoader__.load({
+ 		*/
+ 		/** The apply target of the official stock-look card. */
+ 		const OFFICIAL = "official";
++		/** Friendly presets mapped onto the four legacy skin-background fields. */
++		const BACKGROUND_EFFECT_PRESETS = {
++			clear: {
++				backgroundOpacity: 0,
++				backgroundBlurEmpty: 0,
++				backgroundBlurContent: 0,
++				inputCardBlur: 0
++			},
++			balanced: {
++				backgroundOpacity: 30,
++				backgroundBlurEmpty: 4,
++				backgroundBlurContent: 6,
++				inputCardBlur: 6
++			},
++			immersive: {
++				backgroundOpacity: 55,
++				backgroundBlurEmpty: 10,
++				backgroundBlurContent: 12,
++				inputCardBlur: 12
++			}
++		};
++		const clampBackgroundEffect = (value, max) => Math.max(0, Math.min(max, Math.round(value)));
++		const readBackgroundEffectNumber = (value, fallback, max) => typeof value === "number" && Number.isFinite(value) ? clampBackgroundEffect(value, max) : fallback;
++		/** Preserve explicit zeroes and the historic input-card default when reading settings.yaml. */
++		function readLegacyBackgroundEffects(section = {}) {
++			return {
++				backgroundOpacity: readBackgroundEffectNumber(section.backgroundOpacity, 0, 100),
++				backgroundBlurEmpty: readBackgroundEffectNumber(section.backgroundBlurEmpty, 0, 20),
++				backgroundBlurContent: readBackgroundEffectNumber(section.backgroundBlurContent, 0, 20),
++				inputCardBlur: readBackgroundEffectNumber(section.inputCardBlur, 10, 20)
++			};
++		}
++		/** Return a defensive copy so UI actions cannot mutate the preset table. */
++		function resolveBackgroundEffectPreset(name) {
++			return { ...BACKGROUND_EFFECT_PRESETS[name] };
++		}
++		const backgroundBlurToClarity = (blur) => 100 - clampBackgroundEffect(blur, 20) * 5;
++		const backgroundClarityToBlur = (clarity) => Math.round((100 - clampBackgroundEffect(clarity, 100)) / 5);
++		function unifiedBackgroundClarity(value) {
++			const average = (value.backgroundBlurEmpty + value.backgroundBlurContent + value.inputCardBlur) / 3;
++			return clampBackgroundEffect(100 - average * 5, 100);
++		}
++		function withUnifiedBackgroundClarity(value, clarity) {
++			const blur = backgroundClarityToBlur(clarity);
++			return {
++				...value,
++				backgroundBlurEmpty: blur,
++				backgroundBlurContent: blur,
++				inputCardBlur: blur
++			};
++		}
++		function backgroundEffectsEnabled(value) {
++			return value.backgroundOpacity > 0 || value.backgroundBlurEmpty > 0 || value.backgroundBlurContent > 0 || value.inputCardBlur > 0;
++		}
++		/**
++		* Shared live-preview writer. The controller also reconciles the real
++		* backdrop element; these variables make every slider input visible before
++		* its change/pointer release persists the legacy fields.
++		*/
++		function applyBackgroundEffectsPreview(doc, value) {
++			const activeBlur = doc.querySelector(CONVERSATION_CONTENT_SELECTOR) === null ? value.backgroundBlurEmpty : value.backgroundBlurContent;
++			doc.body.style.setProperty("--dsw-skin-scrim", String(value.backgroundOpacity / 100));
++			doc.body.style.setProperty("--dsh-input-card-blur", value.inputCardBlur + "px");
++			doc.body.style.setProperty("--dsh-background-preview-blur", activeBlur + "px");
++		}
++		function currentBackgroundEffects(background) {
++			return {
++				backgroundOpacity: background.opacity(),
++				backgroundBlurEmpty: background.blurEmpty(),
++				backgroundBlurContent: background.blurContent(),
++				inputCardBlur: background.inputCardBlur()
++			};
++		}
++		function sameBackgroundEffects(left, right) {
++			return left.backgroundOpacity === right.backgroundOpacity && left.backgroundBlurEmpty === right.backgroundBlurEmpty && left.backgroundBlurContent === right.backgroundBlurContent && left.inputCardBlur === right.inputCardBlur;
++		}
++		/** Reading-comfort card that replaces the four raw technical sliders. */
++		function BackgroundEffectsCard({ t, background, backdropActive }) {
++			const h = react.createElement;
++			const value = currentBackgroundEffects(background);
++			const clarity = unifiedBackgroundClarity(value);
++			const enabled = backgroundEffectsEnabled(value);
++			const level = (percent) => percent >= 85 ? t("effectsLevelClear") : percent >= 55 ? t("effectsLevelBalanced") : t("effectsLevelSoft");
++			const rangeStyle = (percent) => ({ "--dsh-range-fill": percent + "%" });
++			const presetButton = (name, label) => h("button", {
++				type: "button",
++				className: "dshEffectsPreset",
++				"aria-pressed": sameBackgroundEffects(value, resolveBackgroundEffectPreset(name)),
++				onClick: () => background.setAll(resolveBackgroundEffectPreset(name))
++			}, label);
++			const mainControl = (options) => h("div", { className: "dshEffectsControl" },
++				h("div", { className: "dshEffectsLabel" },
++					h("span", null, options.label),
++					h("strong", null, options.valueText)
++				),
++				h("input", {
++					id: options.id,
++					className: "dshEffectsRange",
++					type: "range",
++					min: "0",
++					max: "100",
++					step: "5",
++					value: options.value,
++					style: rangeStyle(options.value),
++					"aria-label": options.label,
++					"aria-valuetext": options.valueText,
++					onInput: options.onPreview,
++					onChange: options.onCommit
++				}),
++				h("p", null, options.hint)
++			);
++			const advancedControl = (field, label, blur, preview, commit) => {
++				const percent = backgroundBlurToClarity(blur);
++				return h("label", { className: "dshEffectsAdvancedRow" },
++					h("span", null, label),
++					h("strong", null, percent + "% · " + level(percent)),
++					h("input", {
++						className: "dshEffectsRange",
++						type: "range",
++						min: "0",
++						max: "100",
++						step: "5",
++						value: percent,
++						style: rangeStyle(percent),
++						"data-background-field": field,
++						"aria-label": label,
++						"aria-valuetext": percent + "% · " + level(percent),
++						onInput: (event) => preview(backgroundClarityToBlur(Number(event.target.value))),
++						onChange: (event) => commit(backgroundClarityToBlur(Number(event.target.value)))
++					})
++				);
++			};
++			return h("section", {
++				className: "dshEffectsCard",
++				"data-background-effects-card": ""
++			},
++				h("header", { className: "dshEffectsHeader" },
++					h("div", null,
++						h("h3", null, t("effectsTitle")),
++						h("p", null, backdropActive ? t("effectsDescription") : t("effectsInert"))
++					),
++					h("button", {
++						type: "button",
++						className: "dshEffectsReset",
++						onClick: () => background.setAll(resolveBackgroundEffectPreset("clear"))
++					}, t("effectsReset"))
++				),
++				h("div", { className: "dshEffectsToolbar" },
++					h("button", {
++						type: "button",
++						role: "switch",
++						"aria-checked": enabled,
++						className: enabled ? "dshEffectsSwitch dshEffectsSwitchOn" : "dshEffectsSwitch",
++						onClick: () => background.setAll(resolveBackgroundEffectPreset(enabled ? "clear" : "balanced"))
++					},
++						h("span", { className: "dshEffectsSwitchTrack", "aria-hidden": "true" }),
++						enabled ? t("effectsOn") : t("effectsOff")
++					),
++					h("div", { className: "dshEffectsPresets", "aria-label": t("effectsPresetLabel") },
++						presetButton("clear", t("effectsPresetClear")),
++						presetButton("balanced", t("effectsPresetBalanced")),
++						presetButton("immersive", t("effectsPresetImmersive"))
++					)
++				),
++				mainControl({
++					id: "skin-center-background-brightness",
++					label: t("effectsBrightness"),
++					value: value.backgroundOpacity,
++					valueText: value.backgroundOpacity + "% · " + (value.backgroundOpacity === 0 ? t("effectsNoDim") : level(100 - value.backgroundOpacity)),
++					hint: t("effectsBrightnessHint"),
++					onPreview: (event) => background.previewOpacity(Number(event.target.value)),
++					onCommit: (event) => background.set(Number(event.target.value))
++				}),
++				mainControl({
++					id: "skin-center-content-clarity",
++					label: t("effectsClarity"),
++					value: clarity,
++					valueText: clarity + "% · " + level(clarity),
++					hint: t("effectsClarityHint"),
++					onPreview: (event) => background.previewAll(withUnifiedBackgroundClarity(currentBackgroundEffects(background), Number(event.target.value))),
++					onCommit: (event) => background.setAll(withUnifiedBackgroundClarity(currentBackgroundEffects(background), Number(event.target.value)))
++				}),
++				h("details", { className: "dshEffectsAdvanced" },
++					h("summary", null, t("effectsAdvanced")),
++					h("p", null, t("effectsAdvancedHint")),
++					advancedControl("backgroundBlurEmpty", t("effectsEmpty"), value.backgroundBlurEmpty, (next) => background.previewBlurEmpty(next), (next) => background.setBlurEmpty(next)),
++					advancedControl("backgroundBlurContent", t("effectsConversation"), value.backgroundBlurContent, (next) => background.previewBlurContent(next), (next) => background.setBlurContent(next)),
++					advancedControl("inputCardBlur", t("effectsInput"), value.inputCardBlur, (next) => background.previewInputCardBlur(next), (next) => background.setInputCardBlur(next))
++				),
++				h("footer", { className: "dshEffectsFooter" },
++					h("span", null, t("effectsZeroHint")),
++					h("button", {
++						type: "button",
++						className: "dshEffectsSave",
++						onClick: () => background.setAll(currentBackgroundEffects(background))
++					}, t("effectsSave"))
++				),
++				h("p", { className: "dshEffectsLiveHint" }, t("effectsLiveHint"))
++			);
++		}
+ 		/**
+ 		* Render the skin-center card: a static header naming the plugin, with the
+ 		* always-visible skin list (official default + every catalog skin; try-on /
+@@ -1623,7 +1822,12 @@ window.__ModuleLoader__.load({
+ 								]
+ 							})]
+ 						}),
+-						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(BackgroundEffectsCard, {
++							t,
++							background,
++							backdropActive
++						}),
++						false && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+ 							className: skin_center_module_css_default.backgroundRow,
+ 							children: [
+ 								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+@@ -1657,7 +1861,7 @@ window.__ModuleLoader__.load({
+ 								})
+ 							]
+ 						}),
+-						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++						false && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+ 							className: skin_center_module_css_default.backgroundRow,
+ 							children: [
+ 								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+@@ -1716,7 +1920,7 @@ window.__ModuleLoader__.load({
+ 								})
+ 							]
+ 						}),
+-						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
++						false && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+ 							className: skin_center_module_css_default.backgroundRow,
+ 							children: [
+ 								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+@@ -1964,36 +2168,92 @@ window.__ModuleLoader__.load({
+ 					this.listeners.delete(listener);
+ 				};
+ 			};
+-			set(opacity) {
++			effectsValue() {
++				return {
++					backgroundOpacity: this.opacityValue,
++					backgroundBlurEmpty: this.blurEmptyValue,
++					backgroundBlurContent: this.blurContentValue,
++					inputCardBlur: this.inputCardBlurValue
++				};
++			}
++			previewOpacity(opacity) {
+ 				const clamped = Math.max(0, Math.min(100, Math.round(opacity)));
+ 				this.opacityValue = clamped;
+ 				this.applyOcclusion();
++				applyBackgroundEffectsPreview(document, this.effectsValue());
+ 				this.publish();
++			}
++			set(opacity) {
++				this.previewOpacity(opacity);
++				const clamped = this.opacityValue;
+ 				this.scope.set(OPACITY_FIELD, clamped);
+ 			}
+-			setBlurEmpty(value) {
++			previewBlurEmpty(value) {
+ 				const clamped = this.clampBlur(value);
+ 				this.blurEmptyValue = clamped;
+ 				this.ensureObserver();
+ 				this.syncBlur();
++				applyBackgroundEffectsPreview(document, this.effectsValue());
+ 				this.publish();
++			}
++			setBlurEmpty(value) {
++				this.previewBlurEmpty(value);
++				const clamped = this.blurEmptyValue;
+ 				this.scope.set(BLUR_EMPTY_FIELD, clamped);
+ 			}
+-			setBlurContent(value) {
++			previewBlurContent(value) {
+ 				const clamped = this.clampBlur(value);
+ 				this.blurContentValue = clamped;
+ 				this.ensureObserver();
+ 				this.syncBlur();
++				applyBackgroundEffectsPreview(document, this.effectsValue());
+ 				this.publish();
++			}
++			setBlurContent(value) {
++				this.previewBlurContent(value);
++				const clamped = this.blurContentValue;
+ 				this.scope.set(BLUR_CONTENT_FIELD, clamped);
+ 			}
+-			setInputCardBlur(value) {
++			previewInputCardBlur(value) {
+ 				const clamped = this.clampBlur(value);
+ 				this.inputCardBlurValue = clamped;
+ 				this.applyInputCardBlur();
++				applyBackgroundEffectsPreview(document, this.effectsValue());
+ 				this.publish();
++			}
++			setInputCardBlur(value) {
++				this.previewInputCardBlur(value);
++				const clamped = this.inputCardBlurValue;
+ 				this.scope.set(INPUT_CARD_BLUR_FIELD, clamped);
+ 			}
++			previewAll(section) {
++				const value = readLegacyBackgroundEffects(section);
++				this.opacityValue = value.backgroundOpacity;
++				this.blurEmptyValue = value.backgroundBlurEmpty;
++				this.blurContentValue = value.backgroundBlurContent;
++				this.inputCardBlurValue = value.inputCardBlur;
++				this.ensureObserver();
++				this.applyOcclusion();
++				this.applyInputCardBlur();
++				this.syncBlur();
++				applyBackgroundEffectsPreview(document, value);
++				this.publish();
++			}
++			setAll(section) {
++				const value = readLegacyBackgroundEffects(section);
++				this.previewAll(value);
++				const fields = [
++					{ field: OPACITY_FIELD, op: "set", value: value.backgroundOpacity },
++					{ field: BLUR_EMPTY_FIELD, op: "set", value: value.backgroundBlurEmpty },
++					{ field: BLUR_CONTENT_FIELD, op: "set", value: value.backgroundBlurContent },
++					{ field: INPUT_CARD_BLUR_FIELD, op: "set", value: value.inputCardBlur }
++				];
++				if (typeof this.scope.mutate === "function") {
++					this.scope.mutate(fields);
++					return;
++				}
++				for (const field of fields) this.scope.set(field.field, field.value);
++			}
+ 			dispose() {
+ 				this.disposed = true;
+ 				if (this.rafId !== null) {
+@@ -2165,6 +2425,32 @@ window.__ModuleLoader__.load({
+ 			backgroundBlurInert: "Visible only with skins that paint a backdrop; the official default has none.",
+ 			backgroundHint: "Instantly veils the backdrop behind the panels — higher values obscure the art to help you focus.",
+ 			backgroundHintInert: "Only applies to skins that paint a backdrop (Blue Fantasy / Whale Song). Applies to the official default automatically once such a skin is active.",
++			effectsTitle: "Reading comfort",
++			effectsDescription: "Tune the artwork behind the conversation without dealing with technical blur values.",
++			effectsInert: "These controls are saved now and take effect when a skin with background artwork is active.",
++			effectsOn: "Effects on",
++			effectsOff: "Effects off",
++			effectsPresetLabel: "Background effect preset",
++			effectsPresetClear: "Clear",
++			effectsPresetBalanced: "Balanced",
++			effectsPresetImmersive: "Immersive",
++			effectsBrightness: "Background dimming",
++			effectsBrightnessHint: "0% keeps the original brightness; higher values soften bright artwork behind the panels.",
++			effectsClarity: "Content clarity",
++			effectsClarityHint: "One control keeps the conversation and input area visually consistent. 100% means no blur.",
++			effectsAdvanced: "Fine-tune individual areas",
++			effectsAdvancedHint: "Use this only when the empty page, active conversation, and input card need different clarity.",
++			effectsEmpty: "Empty page",
++			effectsConversation: "Conversation",
++			effectsInput: "Input area",
++			effectsZeroHint: "Clear sets dimming and all blur fields to 0, which fully disables the effect.",
++			effectsReset: "Reset",
++			effectsSave: "Save",
++			effectsLiveHint: "Dragging previews immediately. Releasing the slider or pressing Save writes the existing settings fields.",
++			effectsNoDim: "Original",
++			effectsLevelClear: "Clear",
++			effectsLevelBalanced: "Comfortable",
++			effectsLevelSoft: "Soft",
+ 			wallpaperTitle: "Wallpaper Engine",
+ 			wallpaperEnable: "Enable wallpapers",
+ 			wallpaperHint: "Use your local Wallpaper Engine library as the GUI backdrop: video, web, and scene wallpapers render live (scene wallpapers need WebGL).",
+@@ -2236,6 +2522,32 @@ window.__ModuleLoader__.load({
+ 			backgroundBlurInert: "仅对带背景图插画的皮肤可见；官方默认无背景图。",
+ 			backgroundHint: "即时为面板背后的背景加遮罩——数值越高越能弱化插画，帮你集中注意力。",
+ 			backgroundHintInert: "仅对带背景图插画的皮肤（蓝色幻想 / 鲸吟）生效；官方默认无背景图，该滑块对这些皮肤自动生效。",
++			effectsTitle: "阅读舒适度",
++			effectsDescription: "直接调节对话背后的画面观感，不再面对难懂的模糊半径。",
++			effectsInert: "设置会立即保存；启用带背景插画的皮肤后自动生效。",
++			effectsOn: "效果已开启",
++			effectsOff: "效果已关闭",
++			effectsPresetLabel: "背景效果预设",
++			effectsPresetClear: "清晰",
++			effectsPresetBalanced: "均衡",
++			effectsPresetImmersive: "沉浸",
++			effectsBrightness: "背景明暗",
++			effectsBrightnessHint: "0% 保留原始亮度；数值越高，面板后的亮色插画越柔和。",
++			effectsClarity: "内容清晰度",
++			effectsClarityHint: "一处统一对话区与输入区观感；100% 表示不模糊。",
++			effectsAdvanced: "展开分区微调",
++			effectsAdvancedHint: "仅在空白页、对话页和输入区需要不同清晰度时调整。",
++			effectsEmpty: "空白页",
++			effectsConversation: "对话区",
++			effectsInput: "输入区",
++			effectsZeroHint: "“清晰”会把遮罩和全部模糊字段设为 0，即完全关闭效果。",
++			effectsReset: "重置",
++			effectsSave: "保存",
++			effectsLiveHint: "拖动时即时预览；松开滑块或点击保存后写入原有配置字段。",
++			effectsNoDim: "原始亮度",
++			effectsLevelClear: "清晰",
++			effectsLevelBalanced: "舒适",
++			effectsLevelSoft: "柔和",
+ 			wallpaperTitle: "Wallpaper Engine",
+ 			wallpaperEnable: "启用动态壁纸",
+ 			wallpaperHint: "把本机 Wallpaper Engine 壁纸库用作 GUI 背景：视频、网页与场景壁纸均动态渲染（场景壁纸需要 WebGL）。",
+@@ -2661,17 +2973,22 @@ window.__ModuleLoader__.load({
+ 				const link = doc.createElement("link");
+ 				link.rel = "stylesheet";
+ 				link.href = href;
+-				const timer = setTimeout(() => rejectLink(/* @__PURE__ */ new Error(`stylesheet load timeout: ${href}`)), 15e3);
++				const timer = setTimeout(() => {
++					link.remove();
++					rejectLink(/* @__PURE__ */ new Error(`stylesheet load timeout: ${href}`));
++				}, 15e3);
+ 				link.onload = () => {
+ 					clearTimeout(timer);
+ 					resolveLink();
+ 				};
+ 				link.onerror = () => {
+ 					clearTimeout(timer);
++					link.remove();
+ 					rejectLink(/* @__PURE__ */ new Error(`stylesheet load failed: ${href}`));
+ 				};
+ 				doc.head.appendChild(link);
+ 			}));
++			const stylesheetRegistry = /* @__PURE__ */ new Map();
+ 			let latestRequest = 0;
+ 			let currentActivation = null;
+ 			const initialSkinId = doc.documentElement?.getAttribute("data-dsh-skin") || null;
+@@ -2701,15 +3018,51 @@ window.__ModuleLoader__.load({
+ 				};
+ 				for (const listener of listeners) listener();
+ 			};
++			/** Find a stylesheet by its browser-normalized absolute URL. */
++			function findStylesheet(href) {
++				const absoluteHref = new URL(href, doc.baseURI).href;
++				return Array.from(doc.head.querySelectorAll('link[rel="stylesheet"][href]')).find((link) => link.href === absoluteHref) ?? null;
++			}
+ 			/**
+-			* Install one stylesheet as a tracked <link> (the load itself happened in
+-			* loadStylesheet; here we only register the teardown). Links keep relative
+-			* url() resolution intact — a <style> tag would resolve them against the
+-			* document and 404 every skin asset.
++			* Reuse server-injected skin links and reference-count runtime-owned links.
++			* A refresh briefly holds the same href from two activations; ref-counting
++			* prevents disposal of the old activation from removing the new one's CSS.
+ 			*/
+-			function trackStylesheet(activation, label, href) {
+-				const link = doc.head.querySelector(`link[href="${href}"]`);
+-				ledger.record(activation, `style:${label}`, () => link?.remove());
++			async function acquireStylesheet(activation, label, href) {
++				const absoluteHref = new URL(href, doc.baseURI).href;
++				let record = stylesheetRegistry.get(absoluteHref);
++				if (record === void 0 || !record.link.isConnected) {
++					const existing = findStylesheet(href);
++					if (existing !== null) {
++						record = {
++							link: existing,
++							references: 0,
++							owned: true
++						};
++					} else {
++						await loadStylesheet(href);
++						const loaded = findStylesheet(href);
++						if (loaded === null) {
++							ledger.record(activation, `style:${label}`, () => {});
++							return;
++						}
++						record = {
++							link: loaded,
++							references: 0,
++							owned: true
++						};
++					}
++					stylesheetRegistry.set(absoluteHref, record);
++				}
++				record.references += 1;
++				ledger.record(activation, `style:${label}`, () => {
++					const current = stylesheetRegistry.get(absoluteHref);
++					if (current !== record) return;
++					record.references -= 1;
++					if (record.references > 0) return;
++					stylesheetRegistry.delete(absoluteHref);
++					if (record.owned) record.link.remove();
++				});
+ 			}
+ 			/**
+ 			* Paint the skin background art into the `background` decoration layer
+@@ -2835,11 +3188,9 @@ window.__ModuleLoader__.load({
+ 					if (id !== null && entry !== null) {
+ 						const stylesheetHref = `${apiBase}/skins/${id}/stylesheet`;
+ 						const patchesHref = entry.manifest.contributes.patches !== void 0 ? `${apiBase}/skins/${id}/patches` : null;
+-						await loadStylesheet(stylesheetHref);
+-						trackStylesheet(activation, "stylesheet", stylesheetHref);
++						await acquireStylesheet(activation, "stylesheet", stylesheetHref);
+ 						if (patchesHref !== null) {
+-							await loadStylesheet(patchesHref).catch(() => {});
+-							trackStylesheet(activation, "patches", patchesHref);
++							await acquireStylesheet(activation, "patches", patchesHref).catch(() => {});
+ 						}
+ 						if (seq !== latestRequest) throw new StaleSwitch();
+ 						installBackground(activation, entry);
+@@ -3070,6 +3421,302 @@ window.__ModuleLoader__.load({
+ 			"connection",
+ 			"remote"
+ 		];
++		/**
++		 * The settings dialog can be narrower than the skin-center design
++		 * reference. Keep the plugin's own flex and grid children shrinkable so
++		 * labels and right-aligned slider values never force horizontal overflow.
++		 * The suffix selectors survive CSS-module hash changes between builds.
++		 */
++		const RESPONSIVE_CSS = `
++html body[data-dsh-skin-center] [class*="_pluginCard"],
++html body[data-dsh-skin-center] [class*="_cardBody"],
++html body[data-dsh-skin-center] [class*="_cardHeaderStatic"] {
++  box-sizing: border-box;
++  min-width: 0;
++  max-width: 100%;
++}
++html body[data-dsh-skin-center] [class*="_pluginCard"] {
++  width: 100%;
++  overflow: hidden;
++}
++html body[data-dsh-skin-center] [class*="_cardDescription"],
++html body[data-dsh-skin-center] [class*="_cardTagline"],
++html body[data-dsh-skin-center] [class*="_backgroundHint"] {
++  overflow-wrap: anywhere;
++  word-break: break-word;
++}
++html body[data-dsh-skin-center] [class*="_themeRow"],
++html body[data-dsh-skin-center] [class*="_actions"] {
++  min-width: 0;
++  flex-wrap: wrap;
++}
++html body[data-dsh-skin-center] [class*="_backgroundRow"] {
++  min-width: 0;
++  border-top: 1px solid var(--dsw-alias-border-l2);
++}
++html body[data-dsh-skin-center] [class*="_backgroundRow"]:first-of-type {
++  border-top: 0;
++}
++html body[data-dsh-skin-center] [class*="_backgroundHead"],
++html body[data-dsh-skin-center] [class*="_backgroundLabel"] {
++  min-width: 0;
++}
++html body[data-dsh-skin-center] [class*="_backgroundLabel"] {
++  overflow-wrap: anywhere;
++}
++html body[data-dsh-skin-center] [class*="_backgroundRange"] {
++  display: block;
++  box-sizing: border-box;
++  min-width: 0;
++  max-width: 100%;
++}
++html body[data-dsh-skin-center] [class*="_button"] {
++  max-width: 100%;
++  white-space: normal;
++}
++html body[data-dsh-skin-center] [class*="_wallpaperGrid"] {
++  min-width: 0;
++  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
++}
++html body[data-dsh-skin-center] .dshEffectsCard {
++  display: grid;
++  gap: 14px;
++  box-sizing: border-box;
++  width: 100%;
++  min-width: 0;
++  padding: 16px;
++  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, .3));
++  border-radius: 14px;
++  color: var(--dsw-alias-label-primary, CanvasText);
++  background: color-mix(in srgb, var(--dsw-alias-bg-l2, Canvas) 92%, transparent);
++  box-shadow: 0 8px 28px rgba(0, 0, 0, .08);
++}
++html body[data-dsh-skin-center] .dshEffectsHeader,
++html body[data-dsh-skin-center] .dshEffectsToolbar,
++html body[data-dsh-skin-center] .dshEffectsLabel,
++html body[data-dsh-skin-center] .dshEffectsFooter {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 10px;
++  min-width: 0;
++}
++html body[data-dsh-skin-center] .dshEffectsHeader > div {
++  min-width: 0;
++}
++html body[data-dsh-skin-center] .dshEffectsHeader h3 {
++  margin: 0;
++  color: var(--dsw-alias-label-primary, CanvasText);
++  font-size: 16px;
++  line-height: 1.4;
++}
++html body[data-dsh-skin-center] .dshEffectsHeader p,
++html body[data-dsh-skin-center] .dshEffectsControl p,
++html body[data-dsh-skin-center] .dshEffectsAdvanced > p,
++html body[data-dsh-skin-center] .dshEffectsFooter > span,
++html body[data-dsh-skin-center] .dshEffectsLiveHint {
++  margin: 3px 0 0;
++  color: var(--dsw-alias-label-tertiary, GrayText);
++  font-size: 12px;
++  line-height: 1.5;
++  overflow-wrap: anywhere;
++}
++html body[data-dsh-skin-center] .dshEffectsReset,
++html body[data-dsh-skin-center] .dshEffectsSave,
++html body[data-dsh-skin-center] .dshEffectsPreset,
++html body[data-dsh-skin-center] .dshEffectsSwitch {
++  min-height: 32px;
++  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, .38));
++  border-radius: 9px;
++  color: var(--dsw-alias-label-primary, CanvasText);
++  background: var(--dsw-alias-bg-l1, Canvas);
++  cursor: pointer;
++}
++html body[data-dsh-skin-center] .dshEffectsReset,
++html body[data-dsh-skin-center] .dshEffectsSave {
++  flex: none;
++  padding: 0 12px;
++}
++html body[data-dsh-skin-center] .dshEffectsSave {
++  color: #fff;
++  border-color: var(--dsw-alias-accent, #3267df);
++  background: var(--dsw-alias-accent, #3267df);
++}
++html body[data-dsh-skin-center] .dshEffectsSwitch {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  min-width: 118px;
++  padding: 0 10px;
++}
++html body[data-dsh-skin-center] .dshEffectsSwitchTrack {
++  width: 30px;
++  height: 18px;
++  border-radius: 999px;
++  background: var(--dsw-alias-fill-l3, #8d96a4);
++  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15);
++}
++html body[data-dsh-skin-center] .dshEffectsSwitchTrack::after {
++  display: block;
++  width: 14px;
++  height: 14px;
++  margin: 2px;
++  border-radius: 50%;
++  background: #fff;
++  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
++  content: "";
++  transition: transform .14s ease;
++}
++html body[data-dsh-skin-center] .dshEffectsSwitchOn .dshEffectsSwitchTrack {
++  background: var(--dsw-alias-accent, #3267df);
++}
++html body[data-dsh-skin-center] .dshEffectsSwitchOn .dshEffectsSwitchTrack::after {
++  transform: translateX(12px);
++}
++html body[data-dsh-skin-center] .dshEffectsPresets {
++  display: grid;
++  grid-template-columns: repeat(3, minmax(72px, 1fr));
++  gap: 6px;
++  min-width: min(280px, 58%);
++}
++html body[data-dsh-skin-center] .dshEffectsPreset {
++  padding: 0 12px;
++}
++html body[data-dsh-skin-center] .dshEffectsPreset[aria-pressed="true"] {
++  color: #fff;
++  border-color: var(--dsw-alias-accent, #3267df);
++  background: var(--dsw-alias-accent, #3267df);
++}
++html body[data-dsh-skin-center] .dshEffectsControl {
++  display: grid;
++  gap: 7px;
++  min-width: 0;
++  padding: 12px;
++  border-radius: 11px;
++  background: color-mix(in srgb, var(--dsw-alias-bg-l1, Canvas) 78%, transparent);
++}
++html body[data-dsh-skin-center] .dshEffectsLabel span {
++  min-width: 0;
++  font-size: 13px;
++  font-weight: 600;
++}
++html body[data-dsh-skin-center] .dshEffectsLabel strong,
++html body[data-dsh-skin-center] .dshEffectsAdvancedRow strong {
++  color: var(--dsw-alias-accent, #3267df);
++  font-size: 12px;
++  font-weight: 600;
++}
++html body[data-dsh-skin-center] .dshEffectsRange {
++  appearance: none;
++  display: block;
++  box-sizing: border-box;
++  width: 100%;
++  min-width: 0;
++  height: 6px;
++  margin: 6px 0;
++  border: 0;
++  border-radius: 999px;
++  outline: none;
++  background: linear-gradient(90deg,
++    var(--dsw-alias-accent, #3267df) 0 var(--dsh-range-fill, 0%),
++    var(--dsw-alias-fill-l3, #929aa7) var(--dsh-range-fill, 0%) 100%);
++}
++html body[data-dsh-skin-center] .dshEffectsRange::-webkit-slider-thumb {
++  appearance: none;
++  width: 18px;
++  height: 18px;
++  border: 3px solid var(--dsw-alias-bg-l1, #fff);
++  border-radius: 50%;
++  background: var(--dsw-alias-accent, #3267df);
++  box-shadow: 0 1px 5px rgba(0, 0, 0, .38);
++}
++html body[data-dsh-skin-center] .dshEffectsRange::-moz-range-thumb {
++  width: 14px;
++  height: 14px;
++  border: 3px solid var(--dsw-alias-bg-l1, #fff);
++  border-radius: 50%;
++  background: var(--dsw-alias-accent, #3267df);
++  box-shadow: 0 1px 5px rgba(0, 0, 0, .38);
++}
++html body[data-dsh-skin-center] .dshEffectsRange:focus-visible {
++  outline: 2px solid var(--dsw-alias-accent, #3267df);
++  outline-offset: 5px;
++}
++html body[data-dsh-skin-center] .dshEffectsAdvanced {
++  min-width: 0;
++  padding: 10px 12px;
++  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, .3));
++  border-radius: 11px;
++}
++html body[data-dsh-skin-center] .dshEffectsAdvanced summary {
++  cursor: pointer;
++  font-size: 13px;
++  font-weight: 600;
++}
++html body[data-dsh-skin-center] .dshEffectsAdvancedRow {
++  display: grid;
++  grid-template-columns: minmax(78px, 120px) minmax(90px, auto) 1fr;
++  align-items: center;
++  gap: 10px;
++  min-width: 0;
++  margin-top: 10px;
++  color: var(--dsw-alias-label-secondary, GrayText);
++  font-size: 12px;
++}
++@media (max-width: 720px) {
++  html body[data-dsh-skin-center] [class*="_cardHeaderStatic"] {
++    padding: 12px 14px;
++  }
++  html body[data-dsh-skin-center] [class*="_cardBody"] {
++    gap: 10px;
++    margin-right: 12px;
++    margin-left: 12px;
++  }
++  html body[data-dsh-skin-center] [class*="_themeRow"] {
++    align-items: flex-start;
++  }
++  html body[data-dsh-skin-center] [class*="_themeLabel"] {
++    flex-basis: 100%;
++  }
++  html body[data-dsh-skin-center] [class*="_backgroundRow"] {
++    gap: 8px;
++    padding: 10px 0;
++  }
++  html body[data-dsh-skin-center] [class*="_wallpaperGrid"] {
++    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
++  }
++  html body[data-dsh-skin-center] .dshEffectsCard {
++    gap: 12px;
++    padding: 13px;
++  }
++  html body[data-dsh-skin-center] .dshEffectsHeader,
++  html body[data-dsh-skin-center] .dshEffectsToolbar,
++  html body[data-dsh-skin-center] .dshEffectsFooter {
++    align-items: stretch;
++    flex-direction: column;
++  }
++  html body[data-dsh-skin-center] .dshEffectsHeader {
++    flex-direction: row;
++  }
++  html body[data-dsh-skin-center] .dshEffectsSwitch {
++    justify-content: center;
++    width: 100%;
++  }
++  html body[data-dsh-skin-center] .dshEffectsPresets {
++    width: 100%;
++    min-width: 0;
++  }
++  html body[data-dsh-skin-center] .dshEffectsAdvancedRow {
++    grid-template-columns: 1fr auto;
++  }
++  html body[data-dsh-skin-center] .dshEffectsAdvancedRow .dshEffectsRange {
++    grid-column: 1 / -1;
++  }
++  html body[data-dsh-skin-center] .dshEffectsSave {
++    width: 100%;
++  }
++}
++`;
+ 		/**
+ 		* Register the skin-center dictionaries, the body scope attribute, and the
+ 		* Skin Center as a first-level settings section.
+@@ -3086,6 +3733,16 @@ window.__ModuleLoader__.load({
+ 					delete document.body.dataset.dshSkinCenter;
+ 				};
+ 			}, "ui-skin-center: body scope");
++			ctx.effect(() => {
++				const style = document.createElement("style");
++				style.dataset.plugin = "@linxin666/dsh-client-ui-skin-center";
++				style.dataset.pluginCss = "@linxin666/dsh-client-ui-skin-center/responsive-overrides";
++				style.textContent = RESPONSIVE_CSS;
++				document.head.appendChild(style);
++				return () => {
++					style.remove();
++				};
++			}, "ui-skin-center: responsive layout");
+ 			const theme = ctx.get("theme");
+ 			const binder = ctx.get("webUiSettings") ?? ctx.settingsScope;
+ 			const background = new BackgroundController(binder.bind({ namespace: SKIN_BACKGROUND_NS }));
+@@ -3116,10 +3773,16 @@ window.__ModuleLoader__.load({
+ 					blurContent: () => background.blurContent(),
+ 					inputCardBlur: () => background.inputCardBlur(),
+ 					subscribe: (listener) => background.subscribe(listener),
++					previewOpacity: (opacity) => background.previewOpacity(opacity),
++					previewBlurEmpty: (value) => background.previewBlurEmpty(value),
++					previewBlurContent: (value) => background.previewBlurContent(value),
++					previewInputCardBlur: (value) => background.previewInputCardBlur(value),
++					previewAll: (value) => background.previewAll(value),
+ 					set: (opacity) => background.set(opacity),
+ 					setBlurEmpty: (value) => background.setBlurEmpty(value),
+ 					setBlurContent: (value) => background.setBlurContent(value),
+ 					setInputCardBlur: (value) => background.setInputCardBlur(value),
++					setAll: (value) => background.setAll(value),
+ 					dispose: () => background.dispose()
+ 				},
+ 				wallpaper: {
+@@ -3169,10 +3832,19 @@ window.__ModuleLoader__.load({
+ 			}, SkinCenterSection));
+ 		}
+ 		//#endregion
++		exports.BACKGROUND_EFFECT_PRESETS = BACKGROUND_EFFECT_PRESETS;
++		exports.BackgroundController = BackgroundController;
+ 		exports.NS = NS;
++		exports.applyBackgroundEffectsPreview = applyBackgroundEffectsPreview;
+ 		exports.apply = apply;
++		exports.backgroundClarityToBlur = backgroundClarityToBlur;
++		exports.backgroundBlurToClarity = backgroundBlurToClarity;
+ 		exports.bootSkinRuntime = bootSkinRuntime;
+ 		exports.inject = inject;
++		exports.readLegacyBackgroundEffects = readLegacyBackgroundEffects;
++		exports.resolveBackgroundEffectPreset = resolveBackgroundEffectPreset;
++		exports.unifiedBackgroundClarity = unifiedBackgroundClarity;
++		exports.withUnifiedBackgroundClarity = withUnifiedBackgroundClarity;
+ 		return module.exports;
+ 	}
+ });
+diff --git a/skins/maid-atelier/patches.css b/skins/maid-atelier/patches.css
+index b67e2e587a9240df9b21c7eea6de18b389233a26..77c4ec24656731611e83eeccc79b9399596ffd2c 100644
+--- a/skins/maid-atelier/patches.css
++++ b/skins/maid-atelier/patches.css
+@@ -1697,6 +1697,37 @@ body[data-ds-dark-theme] [data-composer-card] span:has( > button[aria-haspopup="
+   --meter-tint: #c99a43;
+ }
+ 
++/* The decorative frame was authored for a wide desktop composer. Keep its
++   visual identity on compact windows without letting it consume a third of
++   the available height. */
++@media (width <= 800px), (height <= 640px) {
++  [data-phase="active"] [data-composer-card] {
++    padding-top: 20px;
++    border-radius: 26px;
++  }
++
++  [data-phase="active"] [data-composer-card]:before {
++    border-width: 48px 38px 36px;
++    border-image-width: 48px 38px 36px;
++    inset: -12px -8px -10px;
++  }
++
++  [data-phase="active"] [data-composer-card]:after {
++    border-radius: 28px;
++  }
++
++  [data-phase="active"] [data-composer-card] > [class*="row"] {
++    min-height: 42px;
++    padding-bottom: 6px;
++  }
++
++  [data-phase="active"] [data-composer-card] :is(button[class*="add"], [class*="modes"] button[class*="trigger"]:has([class*="triggerIcon"]), button[class*="primary"]) {
++    width: 34px;
++    min-width: 34px;
++    height: 34px;
++  }
++}
++
+ @container (width <= 560px) {
+   [data-phase="active"] [data-composer-card] > [class*="row"] {
+     padding-inline: 10px;
+@@ -1717,6 +1748,17 @@ body[data-ds-dark-theme] [data-composer-card] span:has( > button[aria-haspopup="
+   background: none;
+ }
+ 
++/* Busy palace art needs a minimum reading surface once transcript content is
++   present. This does not change the user's background-occlusion preference;
++   it only gives the active center pane a modest local veil. */
++html[data-dsh-skin="maid-atelier"][data-dsh-conversation-content] [data-pane="conversation"] {
++  background-color: #f8faff3d;
++}
++
++html[data-dsh-skin="maid-atelier"][data-dsh-conversation-content] body[data-ds-dark-theme] [data-pane="conversation"] {
++  background-color: #08142f52;
++}
++
+ header[class*="header"] {
+   border-bottom-color: #c5a46847;
+ }

@@ -31,6 +31,14 @@ const runtimeEntries = [
   '@deepseek-ai/dsh-sdk-client',
 ] as const
 const externalRuntimeDependencies = {
+  '@linxin666/dsh-web-ui-all': '0.2.7',
+  '@omdsh-dev/dsh-genui': 'github:omdsh-dev/dsh-genui#c75ca7cec500f7804fdf8be2d43bb970691a89c3',
+  '@vectorize-io/hindsight-coding-agents': '0.4.1',
+  'dsh-at-file': '0.6.3',
+  'dsh-better-sidebar': '0.14.0',
+  'dsh-skill-hub': '0.2.5',
+  'dsh-vision-recognizer': '0.2.0',
+  dshmarket: '1.17.1',
   pnpm: '11.7.0',
 } as const
 const closure = new Set(runtimeEntries.flatMap(entry => [...collectWorkspaceClosure(entry, workspace)]))

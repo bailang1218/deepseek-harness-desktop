@@ -1,0 +1,16 @@
+diff --git a/cordis.patch.yml b/cordis.patch.yml
+index bb015a1b282acb7966bdbacafb60871b7f8d5010..7daf96179dc0b0be40b8d53603af44fc1c375a98 100644
+--- a/cordis.patch.yml
++++ b/cordis.patch.yml
+@@ -18,11 +18,6 @@
+     - id: web-ui-plugin-manager
+       name: '@linxin666/dsh-client-ui-plugin-manager'
+ 
+-# from ../dsh-community-plugins
+-- insert:
+-    - id: web-ui-community-plugins
+-      name: '@linxin666/dsh-client-ui-community-plugins'
+-
+ # from ../dsh-aionui-panel
+ - insert:
+     - id: web-ui-dsh-aionui-panel

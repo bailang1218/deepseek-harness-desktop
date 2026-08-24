@@ -19,7 +19,7 @@ import { Button, IconPlusOutline16, Modal } from '@deepseek-ai/dsh-client-ui-pri
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { deriveKeyRef, messageOf, protocolChoices, providerUsable } from './store.ts'
-import type { ModelsSettingsStore, ProviderRow } from './store.ts'
+import type { ModelsSettingsStore, ProviderBalanceState, ProviderRow } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor, type ProviderEditorProps } from './ProviderEditor.tsx'
 import type { en } from './locales.ts'
@@ -168,6 +168,30 @@ export function providerTargetLabel(target: ProviderIdentity): string {
 /** Replace the one provider placeholder in localized destructive-action copy. */
 export function providerCopy(template: string, target: ProviderIdentity): string {
   return template.replace('{provider}', () => providerTargetLabel(target))
+}
+
+/** Format one exact provider decimal without converting it through JS Number. */
+export function formatBalanceAmount(currency: string, amount: string): string {
+  if (currency === 'CNY') return `¥${amount}`
+  if (currency === 'USD') return `$${amount}`
+  return `${currency} ${amount}`
+}
+
+/** Human-readable DeepSeek balance state for the compact provider row. */
+export function providerBalanceText(
+  balance: ProviderBalanceState,
+  t: ModelsSectionInjected['t'],
+): string {
+  if (balance.kind === 'loading') return t('balanceLoading')
+  if (balance.kind === 'unsupported') return t('balanceUnsupported')
+  if (balance.kind === 'error') return `${t('balanceFailed')}: ${balance.message}`
+  const currencies = balance.balanceInfos.map(info => (
+    formatBalanceAmount(info.currency, info.totalBalance)
+    + ` (${t('balanceGranted')} ${formatBalanceAmount(info.currency, info.grantedBalance)}`
+    + ` · ${t('balanceToppedUp')} ${formatBalanceAmount(info.currency, info.toppedUpBalance)})`
+  ))
+  const value = currencies.length === 0 ? t('balanceEmpty') : currencies.join(' / ')
+  return balance.isAvailable ? value : `${value} · ${t('balanceUnavailable')}`
 }
 
 /**
@@ -388,6 +412,28 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
                     : null}
                 </span>
               </div>
+              {row.balance === undefined
+                ? null
+                : (
+                  <div
+                    className={`${styles['balanceLine']} ${row.balance.kind === 'error' ? styles['balanceError'] : ''}`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span className={styles['balanceText']}>
+                      <span className={styles['balanceLabel']}>{`${t('balanceLabel')}: `}</span>
+                      {providerBalanceText(row.balance, t)}
+                    </span>
+                    <button
+                      type="button"
+                      className={styles['linkButton']}
+                      disabled={row.balance.kind === 'loading'}
+                      onClick={() => { void controller.refreshBalance() }}
+                    >
+                      {t('balanceRefresh')}
+                    </button>
+                  </div>
+                )}
               {open
                 ? renderProviderEditor({
                   target,

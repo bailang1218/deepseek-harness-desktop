@@ -14,7 +14,9 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import UserQuestionService from '@deepseek-ai/dsh-user-questions'
 import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type {
+  GenerateOptions, LlmModelInfo, LlmProviderBalance, LlmProviderInfo, StreamChunk,
+} from '@deepseek-ai/dsh-llm'
 import { SettingsProvider, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import { CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -185,6 +187,20 @@ class CatalogAdapter extends LlmAdapter {
 class BrokenCatalogAdapter extends CatalogAdapter {
   override listModels(): Promise<readonly LlmModelInfo[]> {
     return Promise.reject(new Error('catalog backend down'))
+  }
+}
+
+class BalanceAdapter extends CatalogAdapter {
+  override providerBalance(_provider: string): Promise<LlmProviderBalance> {
+    return Promise.resolve({
+      isAvailable: true,
+      balanceInfos: [{
+        currency: 'CNY',
+        totalBalance: '12.34',
+        grantedBalance: '2.34',
+        toppedUpBalance: '10.00',
+      }],
+    })
   }
 }
 
@@ -688,6 +704,25 @@ describe('llm domain', () => {
       ],
     }])
     expect(value.failures).toEqual([{ id: 'broken', name: 'Broken', message: 'catalog backend down' }])
+  })
+
+  it('returns provider account balance and marks adapters without the capability unsupported', async () => {
+    const ctx = await harness()
+    ctx.llm.registerAdapter(['deepseek-official'], new BalanceAdapter('DeepSeek', []))
+    ctx.llm.registerAdapter(['plain'], new CatalogAdapter('Plain', []))
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    expect(expectOk(await api.llm.balance(request({ provider: 'deepseek-official' })))).toEqual({
+      supported: true,
+      isAvailable: true,
+      balanceInfos: [{
+        currency: 'CNY',
+        totalBalance: '12.34',
+        grantedBalance: '2.34',
+        toppedUpBalance: '10.00',
+      }],
+    })
+    expect(expectOk(await api.llm.balance(request({ provider: 'plain' })))).toEqual({ supported: false })
   })
 
   it('forwards llm/adapters-updated at every topology commit point', async () => {

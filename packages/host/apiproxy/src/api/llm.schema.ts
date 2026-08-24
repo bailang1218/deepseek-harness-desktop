@@ -6,7 +6,7 @@
 import { z } from 'zod'
 import type { RequestPayload, ResponseValue } from './rpc-map.ts'
 import type { Wire } from './rpc.schema.ts'
-import type { ConfigurableProviderView, DiscoveredModelView } from './llm.ts'
+import type { ConfigurableProviderView, DiscoveredModelView, ProviderBalanceInfoView } from './llm.ts'
 import { modelCatalogFailureSchema, modelProviderGroupSchema } from './sessions.schema.ts'
 
 /** ConfigurableProviderView row of llm.providers. */
@@ -35,6 +35,29 @@ export const llmModelsValueSchema = z.object({
   groups: z.array(modelProviderGroupSchema),
   failures: z.array(modelCatalogFailureSchema),
 }) satisfies z.ZodType<Wire<ResponseValue<'llm.models'>>>
+
+/** llm.balance request payload. */
+export const llmBalanceRequestSchema = z.object({
+  provider: z.string().min(1),
+}) satisfies z.ZodType<Wire<RequestPayload<'llm.balance'>>>
+
+/** One currency bucket returned by llm.balance. */
+export const providerBalanceInfoViewSchema = z.object({
+  currency: z.string().min(1),
+  totalBalance: z.string().min(1),
+  grantedBalance: z.string().min(1),
+  toppedUpBalance: z.string().min(1),
+}) satisfies z.ZodType<Wire<ProviderBalanceInfoView>>
+
+/** llm.balance response value. */
+export const llmBalanceValueSchema = z.discriminatedUnion('supported', [
+  z.object({ supported: z.literal(false) }),
+  z.object({
+    supported: z.literal(true),
+    isAvailable: z.boolean(),
+    balanceInfos: z.array(providerBalanceInfoViewSchema),
+  }),
+]) satisfies z.ZodType<Wire<ResponseValue<'llm.balance'>>>
 
 /** DiscoveredModelView row of llm.discoverModels. */
 export const discoveredModelViewSchema = z.object({

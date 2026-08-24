@@ -3328,6 +3328,26 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         return ok(request, await buildModelCatalog(ctx))
       },
 
+      async balance(request, signal) {
+        const { provider } = request.payload
+        try {
+          const balance = await ctx.llm.providerBalance(provider, signal)
+          return balance === undefined
+            ? ok(request, { supported: false })
+            : ok(request, {
+              supported: true,
+              isAvailable: balance.isAvailable,
+              balanceInfos: balance.balanceInfos.map(info => ({ ...info })),
+            })
+        } catch (error: unknown) {
+          return err(request, {
+            code: 'provider-balance-failed',
+            message: error instanceof Error ? error.message : String(error),
+            details: { provider },
+          })
+        }
+      },
+
       async discoverModels(request, signal) {
         const { settingsNs, provider, baseURL, api, apiKey } = request.payload
         try {

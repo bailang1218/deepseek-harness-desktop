@@ -1,10 +1,104 @@
 //! Bilingual first-launch status surface driven by real host milestones.
 
-use std::{fs, path::Path, time::SystemTime};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::runtime::RuntimeProgress;
+
+const INITIALIZATION_MARKER: &str = "initialization.ready";
+
+fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map_err(|error| format!("could not resolve the application data directory: {error}"))
+}
+
+fn marker_is_ready(path: &Path) -> bool {
+    matches!(fs::read(path), Ok(contents) if contents == b"ready\n")
+}
+
+pub(super) fn initialization_completed(app: &AppHandle) -> bool {
+    let Ok(data) = app_data_dir(app) else {
+        return false;
+    };
+    if marker_is_ready(&data.join(INITIALIZATION_MARKER)) {
+        return true;
+    }
+
+    let legacy_runtime = data.join("runtime").join(format!(
+        "v{}-{}",
+        app.package_info().version,
+        std::env::consts::ARCH
+    ));
+    marker_is_ready(&legacy_runtime.join(".ready"))
+}
+
+fn write_initialization_marker_atomic(data: &Path) -> Result<(), String> {
+    fs::create_dir_all(data)
+        .map_err(|error| format!("could not create {}: {error}", data.display()))?;
+    let marker = data.join(INITIALIZATION_MARKER);
+    if marker_is_ready(&marker) {
+        return Ok(());
+    }
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = data.join(format!(
+        ".{INITIALIZATION_MARKER}.tmp-{}-{nonce}",
+        std::process::id()
+    ));
+    let result = (|| -> Result<(), String> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|error| {
+                format!(
+                    "could not create temporary initialization marker {}: {error}",
+                    temporary.display()
+                )
+            })?;
+        file.write_all(b"ready\n")
+            .and_then(|_| file.sync_all())
+            .map_err(|error| {
+                format!(
+                    "could not persist temporary initialization marker {}: {error}",
+                    temporary.display()
+                )
+            })?;
+        if marker.exists() {
+            fs::remove_file(&marker).map_err(|error| {
+                format!(
+                    "could not replace invalid initialization marker {}: {error}",
+                    marker.display()
+                )
+            })?;
+        }
+        fs::rename(&temporary, &marker).map_err(|error| {
+            format!(
+                "could not publish initialization marker {}: {error}",
+                marker.display()
+            )
+        })?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+pub(super) fn mark_initialization_complete(app: &AppHandle) -> Result<(), String> {
+    write_initialization_marker_atomic(&app_data_dir(app)?)
+}
 
 fn error_category(message: &str) -> &'static str {
     let lower = message.to_ascii_lowercase();
@@ -177,5 +271,25 @@ mod tests {
         assert!(redacted.contains("safe line"));
         assert!(!redacted.contains("secret"));
         assert!(!redacted.contains("value"));
+    }
+
+    #[test]
+    fn atomically_publishes_only_the_completed_initialization_marker() {
+        let directory = std::env::temp_dir().join(format!(
+            "dsh-desktop-startup-marker-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let marker = directory.join(INITIALIZATION_MARKER);
+        fs::write(&marker, b"incomplete\n").unwrap();
+        assert!(!marker_is_ready(&marker));
+        write_initialization_marker_atomic(&directory).unwrap();
+        assert!(marker_is_ready(&marker));
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        fs::remove_dir_all(directory).unwrap();
     }
 }
