@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +18,7 @@ import {
   assertExternalDeployDirectory,
   assertPortableArchiveListing,
   assertRuntimeWebBootManifest,
+  restoreLegacyHoists,
   sha256File,
 } from './prepare-desktop-runtime.ts'
 
@@ -82,6 +83,38 @@ describe('desktop runtime archive', () => {
     expect(() => assertExternalDeployDirectory('C:\\work\\dsh', 'C:\\temp\\dsh-runtime')).not.toThrow()
     expect(() => assertExternalDeployDirectory('C:\\work\\dsh', 'C:\\work\\dsh\\apps\\desktop\\runtime'))
       .toThrow(/outside the workspace/u)
+  })
+
+  it('restores legacy deploy hoists without packing unresolved workspace ranges', async () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'dsh-desktop-legacy-hoist-'))
+    const appDir = join(fixture, 'deployed-app')
+    const sourceNodeModules = join(fixture, 'source-node-modules')
+    const source = join(sourceNodeModules, '@fixture', 'workspace-package')
+    mkdirSync(join(source, 'lib'), { recursive: true })
+    mkdirSync(join(source, 'node_modules', '@fixture', 'uninstalled-workspace-peer'), { recursive: true })
+    mkdirSync(appDir, { recursive: true })
+    writeFileSync(join(appDir, 'package.json'), JSON.stringify({
+      dependencies: { '@fixture/workspace-package': 'workspace:^' },
+    }))
+    writeFileSync(join(source, 'package.json'), JSON.stringify({
+      name: '@fixture/workspace-package',
+      version: '1.0.0',
+      dependencies: { '@fixture/uninstalled-workspace-peer': 'workspace:^' },
+    }))
+    writeFileSync(join(source, 'lib', 'index.js'), 'export const restored = true\n')
+    writeFileSync(join(source, 'node_modules', '@fixture', 'uninstalled-workspace-peer', 'index.js'), 'excluded\n')
+
+    await expect(restoreLegacyHoists(appDir, sourceNodeModules))
+      .resolves.toEqual(['@fixture/workspace-package'])
+    expect(readFileSync(join(appDir, 'node_modules', '@fixture', 'workspace-package', 'lib', 'index.js'), 'utf8'))
+      .toBe('export const restored = true\n')
+    expect(existsSync(join(
+      appDir,
+      'node_modules',
+      '@fixture',
+      'workspace-package',
+      'node_modules',
+    ))).toBe(false)
   })
 
   it('never opens the system browser during archived-runtime smoke tests', () => {

@@ -34,6 +34,8 @@ pnpm desktop:build -- --target x86_64-unknown-linux-gnu --bundles deb,appimage
 
 构建会编译现有 Harness 库和 Web UI，检查 `apps/desktop/package.json` 记录的扁平工作区闭包，部署该生产闭包，下载目标平台的 Node.js 官方压缩包，并依据 Node.js `SHASUMS256.txt` 验证文件。随后，构建会生成可还原包链接的 gzip 压缩包，作为唯一的 Tauri 运行时资源。安装后的应用不要求系统预装 Node.js，也不需要联网安装 dsh 依赖。归档还携带仓库锁定版本的 pnpm JavaScript CLI；`dsh plugin` 会使用内置 Node 直接执行它，不依赖 `cmd.exe` 或机器 `PATH`，第三方包仍以普通 profile 本地依赖的形式保存在 `$DSH_HOME` 下。
 
+当 pnpm 的旧版部署把某个直接依赖留在源部署根旁边时，运行时准备会复制这个已经安装的包，并省略其包内 `node_modules`。它不会重新打包该包，因此干净的 CI 检出不依赖可能被部署步骤裁掉的工作区链接。
+
 Windows MSI 还会嵌入 Microsoft Edge WebView2 离线安装程序。因此，接收方无需预装 Node.js、pnpm、Rust 或 Git，也无需联网下载 WebView2，即可安装并启动应用。这样会让每个 Windows 安装包增加约 127 MB。若使用在线 DeepSeek 服务，仍需网络和该接收方自己的服务凭据；“离线安装”只是不再依赖机器环境的联网下载。
 
 首次成功启动会显示环境检测、内置运行时安装/修复、系统适配和服务验证进度，同时把运行时解压到应用本地数据目录，并原子发布运行时就绪标记与用户级初始化完成标记。后续启动和版本化运行时更新会保持该页面隐藏，在本地服务就绪后直接显示工作台；只有启动失败时才显示恢复选项。Windows 生产归档使用无符号链接、无 junction 的实体依赖树，避免路径信任策略和安全软件拒绝遍历用户创建的装入点。当前 Windows x64 验收机在 Defender 与第三方安全软件同时运行时，首次发布约需两分钟；这是一次性成本。运行 `pnpm desktop:manifest` 可检查已提交的部署根是否仍覆盖 CLI 的完整传递工作区依赖图。

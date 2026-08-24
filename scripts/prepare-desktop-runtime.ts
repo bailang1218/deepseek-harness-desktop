@@ -68,12 +68,14 @@ async function findRuntimeLink(directory: string): Promise<string | undefined> {
   return undefined
 }
 
-async function restoreLegacyHoists(appDir: string): Promise<void> {
+export async function restoreLegacyHoists(
+  appDir: string,
+  sourceNodeModules = join(root, 'apps/desktop/node_modules'),
+): Promise<string[]> {
   const manifest = JSON.parse(await readFile(join(appDir, 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>
   }
-  const sourceNodeModules = join(root, 'apps/desktop/node_modules')
-  let packIndex = 0
+  const restored: string[] = []
   for (const dependency of Object.keys(manifest.dependencies ?? {}).sort()) {
     const destination = join(appDir, 'node_modules', dependency)
     if (existsSync(destination)) continue
@@ -81,20 +83,16 @@ async function restoreLegacyHoists(appDir: string): Promise<void> {
     if (!existsSync(source)) {
       throw new Error(`deployed dependency ${dependency} is missing from ${destination} and ${source}`)
     }
-    const packDir = await mkdtemp(join(tmpdir(), `dsh-desktop-hoist-${packIndex}-`))
-    try {
-      runPnpm(['--config.ignore-scripts=true', 'pack', '--pack-destination', packDir], source)
-      const archives = (await readdir(packDir)).filter(name => name.endsWith('.tgz'))
-      if (archives.length !== 1 || archives[0] === undefined) {
-        throw new Error(`packing ${dependency} produced ${archives.length} archives; expected one`)
-      }
-      await mkdir(destination, { recursive: true })
-      run('tar', ['-xzf', join(packDir, archives[0]), '-C', destination, '--strip-components', '1'])
-    } finally {
-      await rm(packDir, { recursive: true, force: true })
-    }
-    packIndex += 1
+    await mkdir(dirname(destination), { recursive: true })
+    const nestedNodeModules = join(source, 'node_modules')
+    await cp(source, destination, {
+      recursive: true,
+      dereference: true,
+      filter: path => path !== nestedNodeModules && !path.startsWith(nestedNodeModules + sep),
+    })
+    restored.push(dependency)
   }
+  return restored
 }
 
 async function materializeDeployedLinks(appDir: string): Promise<void> {
@@ -491,7 +489,10 @@ async function main(): Promise<void> {
       '--filter', '@deepseek-ai/dsh-desktop',
       'deploy', '--prod', '--legacy', deployedAppDir,
     ])
-    await restoreLegacyHoists(deployedAppDir)
+    const restored = await restoreLegacyHoists(deployedAppDir)
+    if (restored.length > 0) {
+      console.log(`desktop runtime restored legacy deploy hoists: ${restored.join(', ')}`)
+    }
     await materializeDeployedLinks(deployedAppDir)
     await cp(deployedAppDir, appDir, { recursive: true, force: true })
 

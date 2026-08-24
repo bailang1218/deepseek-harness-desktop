@@ -46,6 +46,11 @@ CLI. `dsh plugin` runs it with the bundled Node process, without `cmd.exe` or a
 machine `PATH` dependency, while third-party packages remain ordinary
 profile-local dependencies under `$DSH_HOME`.
 
+When pnpm's legacy deploy leaves a direct dependency beside the source deploy
+root, runtime preparation copies that already-installed package while omitting
+its package-local `node_modules`. It does not repack the package, so a clean CI
+checkout remains independent of workspace links that the deploy step may prune.
+
 Windows MSI bundles also embed the Microsoft Edge WebView2 offline installer.
 Recipients can therefore install and launch the application without first
 installing Node.js, pnpm, Rust, Git, or downloading WebView2. This adds roughly

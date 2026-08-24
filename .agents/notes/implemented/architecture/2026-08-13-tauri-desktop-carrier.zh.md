@@ -24,7 +24,7 @@ WiX 的安装目录选择页和原生进度页保持启用。安装完成后，�
 
 桌面进程拥有 Node 进程树，并在其他插件之前注册官方 Tauri 单实例插件。后续调用会聚焦现有可见窗口，而不是启动第二个 Web profile。运行时准备、进程启动、就绪等待、导航和最终清理由同一个 worker 持有；标准输出与标准错误都会进入就绪通道。失败或超时的启动会在显示重试操作之前停止子进程，重复重试请求也无法把所有权拆分给多个 worker。Windows 在分配成功时使用“宿主关闭即终止”的 Job Object，否则使用显式进程树终止；Linux 增加父进程死亡信号和进程组；macOS 在正常退出时使用进程组清理。每次正常关闭都会等待子进程达到退出状态。
 
-目标平台映射与 Node 压缩包选择由 `scripts/desktop-runtime.ts` 管理。由于 pnpm 的旧版部署只会物化直接工作区依赖，`scripts/sync-desktop-runtime-manifest.ts` 会推导 CLI 的完整传递工作区依赖图，并把它作为扁平的生产依赖集合维护在 `apps/desktop/package.json` 中。`scripts/prepare-desktop-runtime.ts` 会检查该清单，根据 Node.js `SHASUMS256.txt` 验证压缩包、部署已构建的 CLI 闭包，并在 Tauri 打包前拒绝缺失的 CLI 或 Web 产物。它把物理文件和显式链接清单序列化为一个 gzip 资源。Rust 宿主会安全解压普通文件，以原子方式发布版本目录，再根据最终路径重建链接，最后才写入就绪标记。原生发布工作流在 Windows 构建 MSI，在两种 macOS 架构构建 DMG，并在 Linux 架构构建 DEB/AppImage。
+目标平台映射与 Node 压缩包选择由 `scripts/desktop-runtime.ts` 管理。由于 pnpm 的旧版部署只会物化直接工作区依赖，`scripts/sync-desktop-runtime-manifest.ts` 会推导 CLI 的完整传递工作区依赖图，并把它作为扁平的生产依赖集合维护在 `apps/desktop/package.json` 中。`scripts/prepare-desktop-runtime.ts` 会检查该清单，根据 Node.js `SHASUMS256.txt` 验证压缩包、部署已构建的 CLI 闭包，并在 Tauri 打包前拒绝缺失的 CLI 或 Web 产物。旧版部署留在源部署根旁边的直接依赖，会通过复制已经安装的包内容并省略包内 `node_modules` 来还原；准备流程不会重新打包那些工作区范围，从而不依赖干净部署可能裁掉的本地链接。它把物理文件和显式链接清单序列化为一个 gzip 资源。Rust 宿主会安全解压普通文件，以原子方式发布版本目录，再根据最终路径重建链接，最后才写入就绪标记。原生发布工作流在 Windows 构建 MSI，在两种 macOS 架构构建 DMG，并在 Linux 架构构建 DEB/AppImage。
 
 ## Alternatives considered
 
