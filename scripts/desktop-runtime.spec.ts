@@ -69,6 +69,17 @@ describe('desktop runtime targets', () => {
 })
 
 describe('desktop runtime archive', () => {
+  it('enables the macOS private API required by the transparent pet window', () => {
+    const configPath = fileURLToPath(new URL('../apps/desktop/src-tauri/tauri.conf.json', import.meta.url))
+    const cargoPath = fileURLToPath(new URL('../apps/desktop/src-tauri/Cargo.toml', import.meta.url))
+    const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      app?: { macOSPrivateApi?: boolean }
+    }
+
+    expect(config.app?.macOSPrivateApi).toBe(true)
+    expect(readFileSync(cargoPath, 'utf8')).toContain('features = ["macos-private-api"]')
+  })
+
   it('bundles a sidecar fingerprint so same-version runtime changes invalidate the cache', async () => {
     const configPath = fileURLToPath(new URL('../apps/desktop/src-tauri/tauri.conf.json', import.meta.url))
     const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
