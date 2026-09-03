@@ -2,6 +2,8 @@
 
 English | [中文](README.zh.md)
 
+[![Powered by OrcaRouter](https://img.shields.io/badge/Powered_by-OrcaRouter-2563eb)](https://www.orcarouter.ai/ref/ref_4c07f525a57a19a4e2ce)
+
 DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
 
 > The Tauri desktop installers in this repository are a community-maintained MIT-licensed fork, not an official DeepSeek AI signed distribution. Harness core remains upstream-derived; this repository maintains the desktop carrier, installers, and related support.
@@ -11,6 +13,10 @@ It uses an architecture where **everything is a plugin**, and is powered by [Cor
 ## Developer preview
 
 DeepSeek Harness is currently in _developer preview_ and is iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+
+## Optional OrcaRouter provider
+
+The Models page includes an inactive, optional **OrcaRouter** provider template. Adding it activates the OpenAI-compatible `https://api.orcarouter.ai/v1` endpoint with an `ORCAROUTER_API_KEY`; until then, it does not change the default provider or model.
 
 ## Run
 

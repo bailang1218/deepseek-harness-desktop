@@ -2,6 +2,8 @@
 
 [English](README.md) | 中文
 
+[![Powered by OrcaRouter](https://img.shields.io/badge/Powered_by-OrcaRouter-2563eb)](https://www.orcarouter.ai/ref/ref_4c07f525a57a19a4e2ce)
+
 DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
 
 > 本仓库的 Tauri 桌面安装包是社区维护的 MIT 许可分支，并非 DeepSeek AI 官方签名发行版。Harness 核心仍来自上游项目；桌面封装、安装器和相关支持由本仓库维护。
@@ -11,6 +13,10 @@ DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的�
 ## 开发者预览
 
 DeepSeek Harness 目前处于 _开发者预览_ 阶段，正在快速迭代。**未来将出现破坏兼容性的变更。**
+
+## 可选 OrcaRouter 提供方
+
+“模型”页面提供一个默认不启用的可选 **OrcaRouter** 模板。添加该模板后，会使用 `ORCAROUTER_API_KEY` 激活与 OpenAI 兼容的 `https://api.orcarouter.ai/v1` 端点；在此之前，它不会改变默认提供方或模型。
 
 <a id="run"></a>
 
