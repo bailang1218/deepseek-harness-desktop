@@ -89,11 +89,22 @@
     # models in the picker) until a `llm-pi-ai:` settings section supplies provider
     # profiles — then those routes register live, keys resolving per request
     # through their apiKeyEnv references, and drop again when the section empties.
-    # Supplying those profiles is exactly what the web Models page does. Which
-    # adapters exist is composition; which providers run is the user's settings
-    # document.
+    # OrcaRouter is an inactive template: it appears as a one-click provider on
+    # the Models page, but its route and free model do not register until the user
+    # adds it. Which adapters exist is composition; which providers run is the
+    # user's settings document.
     - id: llm-pi-ai
       name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providerDefaults:
+          orcarouter:
+            displayName: OrcaRouter
+            apiKeyEnv: ORCAROUTER_API_KEY
+            api: openai-completions
+            baseURL: https://api.orcarouter.ai/v1
+            models:
+              - id: orcarouter/free
+                name: OrcaRouter Free
 
     - id: session-persistence-jsonl
       name: '@deepseek-ai/dsh-session-persistence-jsonl'

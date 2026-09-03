@@ -982,8 +982,16 @@ Source: [`packages/llm/llm-deepseek/src/index.ts:76`](../packages/llm/llm-deepse
 Requires: `llm`
 
 ```ts config-catalog
-/** Plugin configuration: the provider routes this instance owns. */
+/** Plugin configuration: addable provider defaults plus the routes this instance owns. */
 export interface Config {
+  /**
+   * Inactive provider templates, keyed by route. A template appears in the
+   * configurable-provider directory and supplies defaults when a matching
+   * {@link providers} entry exists, but does not register a route by itself.
+   * This lets a product ship one-click gateway integrations without putting
+   * unconfigured models in every user's selector.
+   */
+  providerDefaults?: Record<string, PiAiProviderProfile>
   /**
    * pi-ai provider routes, keyed by provider. An empty (or omitted) dict is
    * the dormant settings-driven posture: the adapter mounts with no routes

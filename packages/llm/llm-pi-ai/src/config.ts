@@ -197,8 +197,16 @@ export interface ResolvedPiAiProviderProfile
   configuredMaxTokens: ReadonlyMap<string, number>
 }
 
-/** Plugin configuration: the provider routes this instance owns. */
+/** Plugin configuration: addable provider defaults plus the routes this instance owns. */
 export interface Config {
+  /**
+   * Inactive provider templates, keyed by route. A template appears in the
+   * configurable-provider directory and supplies defaults when a matching
+   * {@link providers} entry exists, but does not register a route by itself.
+   * This lets a product ship one-click gateway integrations without putting
+   * unconfigured models in every user's selector.
+   */
+  providerDefaults?: Record<string, PiAiProviderProfile>
   /**
    * pi-ai provider routes, keyed by provider. An empty (or omitted) dict is
    * the dormant settings-driven posture: the adapter mounts with no routes
@@ -317,6 +325,7 @@ const profile = z.object({
 
 /** Runtime schema for {@link Config}. */
 export const Config: z<Config> = z.object({
+  providerDefaults: z.dict(profile).default({}),
   providers: z.dict(profile).default({}),
 })
 
@@ -333,7 +342,8 @@ export const Config: z<Config> = z.object({
  * @throws Error naming the route and model that cannot be served.
  */
 export function assertServiceable(config: Config): void {
-  resolveProfiles(config.providers)
+  resolveProviderDefaults(config.providerDefaults)
+  resolveProfiles(config.providers, config.providerDefaults)
 }
 
 /** Reject removed pre-release profile fields and name their replacements. */
@@ -360,15 +370,49 @@ function rejectRemovedFields(provider: string, source: PiAiProviderProfile): voi
  * resolves to the empty (dormant) route set here rather than through a hidden
  * fallback, and each route's models and pi-ai provider are materialized once.
  * @param providers - configured provider profiles keyed by route.
+ * @param providerDefaults - inactive templates layered under matching routes.
  * @returns validated profiles in configuration order.
  */
 export function resolveProfiles(
   providers: Readonly<Record<string, PiAiProviderProfile>> | undefined,
+  providerDefaults?: Readonly<Record<string, PiAiProviderProfile>>,
 ): Map<string, ResolvedPiAiProviderProfile> {
   if (Array.isArray(providers)) {
     throw new Error('llm-pi-ai: providers is now a dict keyed by provider route, not an array of profiles')
   }
-  const entries = Object.entries(providers ?? {})
+  const entries = Object.entries(providers ?? {}).map(([provider, source]) => {
+    const template = providerDefaults?.[provider]
+    const layered = { ...template, ...source }
+    // The profile contract already treats an empty models array as omitted:
+    // schemastery materializes `[]` for an absent key, and an empty route
+    // could serve nothing. Preserve that meaning while layering a template,
+    // instead of letting schema materialization erase its catalog.
+    if (source.models?.length === 0 && template?.models !== undefined) layered.models = template.models
+    return [provider, layered] as const
+  })
+  return resolveProfileEntries(entries)
+}
+
+/**
+ * Validate and materialize the inactive provider templates a composition
+ * advertises. Keeping this separate from {@link resolveProfiles} preserves
+ * the central invariant: a template alone never becomes an active route.
+ * @param providerDefaults - inactive templates keyed by provider route.
+ * @returns validated templates in configuration order.
+ */
+export function resolveProviderDefaults(
+  providerDefaults: Readonly<Record<string, PiAiProviderProfile>> | undefined,
+): Map<string, ResolvedPiAiProviderProfile> {
+  if (Array.isArray(providerDefaults)) {
+    throw new Error('llm-pi-ai: providerDefaults must be a dict keyed by provider route')
+  }
+  return resolveProfileEntries(Object.entries(providerDefaults ?? {}))
+}
+
+/** Materialize already-layered profiles into detached route snapshots. */
+function resolveProfileEntries(
+  entries: readonly (readonly [string, PiAiProviderProfile])[],
+): Map<string, ResolvedPiAiProviderProfile> {
   const resolved = new Map<string, ResolvedPiAiProviderProfile>()
   for (const [provider, source] of entries) {
     rejectRemovedFields(provider, source)

@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { collectPackageSources, EventRelationCollector } from './gen-doc-graphs.ts'
+import { collectPackageSources, EventRelationCollector, parseCordisPlugins } from './gen-doc-graphs.ts'
 import { TypeScriptProject } from './ts-project.ts'
 
 const FIXTURE: Record<string, string> = {
@@ -94,5 +94,43 @@ describe('event relation call-site indexing', () => {
     // pkgc alone: the script helper is the first demand, so a wrongly passing
     // proof would index helper.ts only and lose the caller.ts call site.
     expect(dispatchersOf(['pkgc'], 'pkgc/script-event')).toEqual(['pkgc'])
+  })
+})
+
+describe('Cordis composition rows', () => {
+  it('ignores model identities nested below a plugin config', () => {
+    expect(parseCordisPlugins([
+      '- id: llm',
+      "  name: '@deepseek-ai/dsh-llm-pi-ai'",
+      '  config:',
+      '    providers:',
+      '      router:',
+      '        models:',
+      '          - id: router/free',
+      '            name: Router Free',
+      '- id: session',
+      "  name: '@deepseek-ai/dsh-session'",
+      '',
+    ].join('\n'))).toEqual([
+      { id: 'llm', name: '@deepseek-ai/dsh-llm-pi-ai' },
+      { id: 'session', name: '@deepseek-ai/dsh-session' },
+    ])
+  })
+
+  it('accepts indented rows in a bundle patch', () => {
+    expect(parseCordisPlugins([
+      '- op: add',
+      '  path: /-',
+      '  value:',
+      '    - id: llm',
+      "      name: '@deepseek-ai/dsh-llm-pi-ai'",
+      '      config:',
+      '        models:',
+      '          - id: nested',
+      '            name: Nested',
+      '',
+    ].join('\n'))).toEqual([
+      { id: 'llm', name: '@deepseek-ai/dsh-llm-pi-ai' },
+    ])
   })
 })

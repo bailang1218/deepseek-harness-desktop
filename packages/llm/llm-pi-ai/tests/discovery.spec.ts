@@ -65,10 +65,10 @@ async function listingServer(behavior: {
 }
 
 /** A bare dormant mount: discovery is offered whether or not a route exists. */
-async function harness(): Promise<Context> {
+async function harness(config: LlmPiAi.Config = {}): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {})
+  await ctx.plugin(LlmPiAi, config)
   return ctx
 }
 
@@ -106,6 +106,27 @@ describe('catalog-route model discovery', () => {
 })
 
 describe('draft-provider model discovery', () => {
+  it('uses an inactive provider default when the draft names only its route', async () => {
+    const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'orcarouter/free' }] }) })
+    const ctx = await harness({
+      providerDefaults: {
+        orcarouter: {
+          apiKeyEnv: 'ORCAROUTER_API_KEY',
+          api: 'openai-completions',
+          baseURL: `${server.url}/v1`,
+          models: [{ id: 'orcarouter/free' }],
+        },
+      },
+    })
+
+    expect(await ctx.llm.discoverModels('llm-pi-ai', { provider: 'orcarouter' }))
+      .toEqual([{ id: 'orcarouter/free' }])
+    expect(server.paths).toEqual(['/v1/models'])
+    // Inactive templates never demand their credential merely to inspect a
+    // public listing; a key typed into the draft would still be sent.
+    expect(server.headers[0]?.authorization).toBeUndefined()
+  })
+
   it('reads an OpenAI-compatible listing and keeps the capacities it discloses', async () => {
     const server = await listingServer({
       body: JSON.stringify({

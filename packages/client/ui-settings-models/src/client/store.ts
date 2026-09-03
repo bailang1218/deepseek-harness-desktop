@@ -112,14 +112,49 @@ export function protocolChoices(
   return list.list.map(entry => entry.value).filter((value): value is string => typeof value === 'string')
 }
 
+/** Read a plain record without admitting arrays or schema sentinels. */
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
+}
+
+/**
+ * The provider profile configuration surfaces should display. The pi-ai
+ * namespace may advertise an inactive `providerDefaults.<route>` template;
+ * when it does, an active profile overrides that template field by field.
+ * The template is presentation and activation input only — callers deciding
+ * whether a provider is configured must still inspect `providers.<route>`.
+ * @param namespace - owning settings namespace.
+ * @param path - provider profile path from the section root.
+ * @param schema - settings schema operations.
+ * @returns the merged profile, or the direct value for other namespaces.
+ */
+export function effectiveProviderProfile(
+  namespace: SettingsNamespaceView | undefined,
+  path: readonly string[],
+  schema: SettingsSchemaOperations,
+): unknown {
+  if (namespace === undefined) return undefined
+  const direct = schema.getPath(namespace.value, path)
+  if (namespace.ns !== 'llm-pi-ai' || path.length !== 2 || path[0] !== 'providers') return direct
+  const provider = path[1]
+  if (provider === undefined) return direct
+  const template = schema.getPath(namespace.value, ['providerDefaults', provider])
+  const templateRecord = recordOf(template)
+  const directRecord = recordOf(direct)
+  if (templateRecord === undefined) return direct
+  if (directRecord === undefined) return { ...templateRecord }
+  return { ...templateRecord, ...directRecord }
+}
+
 /** The credential reference a resolved profile names (its `apiKeyEnv` field). */
 function apiKeyEnvOf(
   namespace: SettingsNamespaceView | undefined,
   path: readonly string[],
   schema: SettingsSchemaOperations,
 ): string | undefined {
-  if (namespace === undefined) return undefined
-  const profile = schema.getPath(namespace.value, path)
+  const profile = effectiveProviderProfile(namespace, path, schema)
   if (typeof profile !== 'object' || profile === null) return undefined
   const ref = (profile as { apiKeyEnv?: unknown }).apiKeyEnv
   return typeof ref === 'string' && ref.length > 0 ? ref : undefined

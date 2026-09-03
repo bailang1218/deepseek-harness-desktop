@@ -45,13 +45,25 @@ afterEach(async () => {
 })
 
 /** Boot the dormant composition: a bare `llm-pi-ai` row with no config at all. */
-async function loadComposition(): Promise<{ ctx: Context; settingsPath: string }> {
+async function loadComposition(providerDefaultBaseURL?: string): Promise<{ ctx: Context; settingsPath: string }> {
   root = await mkdtemp(join(tmpdir(), 'dsh-pi-composition-'))
   const settingsPath = join(root, 'settings.yaml')
   await writeFile(settingsPath, '# personal settings\n')
   await writeFile(join(root, '.credentials.yaml'), 'version: 1\nrefs:\n  PI_COMPOSITION_KEY: key-from-store\n', { mode: 0o600 })
 
   const configPath = join(root, 'cordis.yml')
+  const providerDefault = providerDefaultBaseURL === undefined ? [] : [
+    '  config:',
+    '    providerDefaults:',
+    '      orcarouter:',
+    '        displayName: OrcaRouter',
+    '        apiKeyEnv: ORCAROUTER_API_KEY',
+    '        api: openai-completions',
+    `        baseURL: ${providerDefaultBaseURL}`,
+    '        models:',
+    '          - id: orcarouter/free',
+    '            name: OrcaRouter Free',
+  ]
   await writeFile(configPath, [
     '- id: llm',
     "  name: 'test-llm-service'",
@@ -67,6 +79,7 @@ async function loadComposition(): Promise<{ ctx: Context; settingsPath: string }
     '    debounceMs: 10',
     '- id: llm-pi-ai',
     "  name: '@deepseek-ai/dsh-llm-pi-ai'",
+    ...providerDefault,
     '',
   ].join('\n'))
 
@@ -240,5 +253,34 @@ describe('llm-pi-ai real dormant composition', () => {
         { role: 'user', content: 'continue' },
       ],
     })
+  })
+
+  it('advertises an inactive provider default and serves it after one empty profile activates it', async () => {
+    vi.stubEnv('ORCAROUTER_API_KEY', 'key-from-template')
+    const server = await mockServer([{ events: textEvents }])
+    const { ctx, settingsPath } = await loadComposition(server.url)
+
+    expect(ctx.llm.listProviders()).toEqual([])
+    expect(ctx.llm.listConfigurableProviders()).toContainEqual({
+      provider: 'orcarouter',
+      displayName: 'OrcaRouter',
+      settingsNs: 'llm-pi-ai',
+      settingsPath: ['providers', 'orcarouter'],
+      declared: false,
+    })
+
+    await writeFile(settingsPath, [
+      'llm-pi-ai:',
+      '  providers:',
+      '    orcarouter: {}',
+      '',
+    ].join('\n'))
+    await vi.waitFor(() => {
+      expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(['orcarouter'])
+    }, { timeout: 5000 })
+
+    const result = await assemble(ctx, { provider: 'orcarouter', model: 'orcarouter/free', messages: [] })
+    expect(result.message.content).toEqual([{ type: 'text', text: 'hello' }])
+    expect(server.headers[0]?.authorization).toBe('Bearer key-from-template')
   })
 })

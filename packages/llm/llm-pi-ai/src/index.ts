@@ -1,11 +1,11 @@
 /**
  * Generic pi-ai-backed LLM adapter plugin. One plugin instance owns a dict of
- * provider routes; a route naming an installed pi-ai provider inherits that
- * provider's endpoint, protocol, and model catalog as defaults, and a route
- * pi-ai does not ship is declared outright. Profile facts resolve per request
- * over the optional `llm-pi-ai` user-settings section and the optional
- * credential seam, so a changed key, endpoint, model, or knob reaches the next
- * request without a restart; a changed *route set* (or a route's
+ * provider routes plus inactive provider defaults; a route naming an installed
+ * pi-ai provider inherits that provider's endpoint, protocol, and model catalog
+ * as defaults, and a route pi-ai does not ship is declared outright. Profile
+ * facts resolve per request over the optional `llm-pi-ai` user-settings section
+ * and the optional credential seam, so a changed key, endpoint, model, or knob
+ * reaches the next request without a restart; a changed *route set* (or a route's
  * registration-captured retry policy) re-registers the same adapter instance
  * in place.
  *
@@ -63,7 +63,7 @@ import { deepEqualJson, installSettingsSection, settingsNamespace } from '@deeps
 import { PiAiAdapter } from './adapter.ts'
 import { authContextFrom, credentialStoreFrom } from './auth.ts'
 import { catalogProviderIds } from './catalog.ts'
-import { assertServiceable, Config, resolveProfiles } from './config.ts'
+import { assertServiceable, Config, resolveProfiles, resolveProviderDefaults } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { discoverModels } from './discovery.ts'
 import { registerPiAiFlows } from './login.ts'
@@ -108,15 +108,18 @@ function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderPro
 }
 
 /**
- * The configurable-provider directory: every installed catalog route, plus
- * every route the current profiles declare. A hand-declared route has no
- * catalog entry, so without this union it would have no settings address and
- * configuration surfaces could neither show nor edit it.
- * @param profiles - the currently resolved provider profiles.
- * @returns the directory entries in catalog order, declared routes last.
+ * The configurable-provider directory: every installed catalog route, every
+ * inactive provider default the composition
+ * advertises, plus every route the current profiles declare. A hand-declared
+ * route has no catalog entry, so without this union it would have no settings
+ * address and configuration surfaces could neither show nor edit it.
+ * @param profiles - the currently resolved active provider profiles.
+ * @param providerDefaults - resolved inactive provider templates.
+ * @returns the directory entries in catalog order, templates and declared routes last.
  */
 function directoryEntries(
   profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>,
+  providerDefaults: ReadonlyMap<string, ResolvedPiAiProviderProfile>,
 ): LlmConfigurableProvider[] {
   const catalog = new Set(catalogProviderIds())
   const entries = new Map<string, LlmConfigurableProvider>()
@@ -129,10 +132,11 @@ function directoryEntries(
       // Membership of the installed catalog, not of the settings document:
       // narrowing a shipped provider's models stores a profile too, and that
       // route is still one pi-ai knows.
-      declared: !catalog.has(provider),
+      declared: !catalog.has(provider) && !providerDefaults.has(provider),
     })
   }
   for (const provider of catalog) declare(provider, provider)
+  for (const [provider, profile] of providerDefaults) declare(provider, profile.displayName)
   for (const [provider, profile] of profiles) declare(provider, profile.displayName)
   return [...entries.values()]
 }
@@ -142,6 +146,15 @@ export function apply(ctx: Context, config: Config): void {
   let current: () => Config = () => config
   let lastRaw: Config | undefined
   let memoized: ReadonlyMap<string, ResolvedPiAiProviderProfile> | undefined
+  let memoizedDefaults: ReadonlyMap<string, ResolvedPiAiProviderProfile> | undefined
+  /** Resolve both inactive templates and active profiles from one raw snapshot. */
+  const resolveCurrent = (): void => {
+    const raw = current()
+    if (raw === lastRaw && memoized !== undefined && memoizedDefaults !== undefined) return
+    memoizedDefaults = resolveProviderDefaults(raw.providerDefaults)
+    memoized = resolveProfiles(raw.providers, raw.providerDefaults)
+    lastRaw = raw
+  }
   /**
    * The resolved profiles for the current configuration, memoized by the raw
    * snapshot's identity — which is also what makes the adapter's own snapshot
@@ -154,12 +167,15 @@ export function apply(ctx: Context, config: Config): void {
    * point has already resolved once.
    */
   const profiles = (): ReadonlyMap<string, ResolvedPiAiProviderProfile> => {
-    const raw = current()
-    if (raw === lastRaw && memoized !== undefined) return memoized
-    const next = resolveProfiles(raw.providers)
-    lastRaw = raw
-    memoized = next
-    return next
+    resolveCurrent()
+    if (memoized === undefined) throw new Error('llm-pi-ai: active profile resolution produced no snapshot')
+    return memoized
+  }
+  /** The inactive templates for the current configuration snapshot. */
+  const providerDefaults = (): ReadonlyMap<string, ResolvedPiAiProviderProfile> => {
+    resolveCurrent()
+    if (memoizedDefaults === undefined) throw new Error('llm-pi-ai: provider-default resolution produced no snapshot')
+    return memoizedDefaults
   }
   profiles()
 
@@ -217,7 +233,7 @@ export function apply(ctx: Context, config: Config): void {
   let directory: DirectoryRegistrationHandle | undefined
   let directoryFacts: unknown
   const ensureDirectory = (): void => {
-    const entries = directoryEntries(profiles())
+    const entries = directoryEntries(profiles(), providerDefaults())
     if (deepEqualJson(entries, directoryFacts)) return
     // Atomic replace, never dispose-then-register: a route another adapter
     // family already declares (a profile keyed `deepseek-official`) would
@@ -251,7 +267,14 @@ export function apply(ctx: Context, config: Config): void {
   // except the credential: a configuration surface edits a redacted descriptor
   // and never holds a stored secret, so an already-configured route supplies
   // its own here rather than being interrogated unauthenticated.
-  ctx.llm.registerModelDiscovery(NS, request => discoverModels(request, () => storedApiKey(request.provider)))
+  ctx.llm.registerModelDiscovery(NS, (request) => {
+    const defaults = request.provider === undefined ? undefined : providerDefaults().get(request.provider)
+    return discoverModels({
+      ...defaults?.api === undefined ? {} : { api: defaults.api },
+      ...defaults?.baseURL === undefined ? {} : { baseURL: defaults.baseURL },
+      ...request,
+    }, () => storedApiKey(request.provider))
+  })
   // Route effects bind to this apply fiber via the stable `ctx` reference,
   // even when a swap runs inside the scoped settings callback below. A bare
   // mount (zero routes) is the dormant posture: nothing registers until a

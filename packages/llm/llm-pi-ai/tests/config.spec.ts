@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertServiceable, Config } from '../src/config.ts'
+import { assertServiceable, Config, resolveProfiles, resolveProviderDefaults } from '../src/config.ts'
 
 /** Validate one hand-declared route, with the caller's fields layered onto it. */
 const routeWith = (profile: Record<string, unknown>): (() => unknown) =>
@@ -62,5 +62,45 @@ describe('modality schema boundary', () => {
     const absent = configWith({})() as Materialized
     expect(absent.providers['acme-gateway']?.models?.[0]?.input).toEqual([])
     expect(absent.providers['acme-gateway']?.defaultInput).toEqual(['text'])
+  })
+})
+
+describe('inactive provider defaults', () => {
+  const template = {
+    displayName: 'Acme Router',
+    apiKeyEnv: 'ACME_ROUTER_API_KEY',
+    api: 'openai-completions',
+    baseURL: 'https://router.acme.test/v1',
+    models: [{ id: 'acme/free', name: 'Acme Free' }],
+  }
+
+  it('validates a template without activating its route', () => {
+    const config = Config({ providerDefaults: { 'acme-router': template } })
+
+    expect(() => { assertServiceable(config) }).not.toThrow()
+    expect(resolveProviderDefaults(config.providerDefaults).get('acme-router')).toMatchObject({
+      displayName: 'Acme Router',
+      baseURL: 'https://router.acme.test/v1',
+    })
+    expect(resolveProfiles(config.providers, config.providerDefaults)).toEqual(new Map())
+  })
+
+  it('layers an active profile over its matching template', () => {
+    const config = Config({
+      providerDefaults: { 'acme-router': template },
+      providers: { 'acme-router': { displayName: 'My Router' } },
+    })
+    const profile = resolveProfiles(config.providers, config.providerDefaults).get('acme-router')
+
+    expect(profile).toMatchObject({
+      displayName: 'My Router',
+      baseURL: 'https://router.acme.test/v1',
+    })
+    expect(profile?.piProvider.getModels()).toMatchObject([{ id: 'acme/free', name: 'Acme Free' }])
+  })
+
+  it('refuses an unserviceable template even while it is inactive', () => {
+    const config = Config({ providerDefaults: { incomplete: {} } })
+    expect(() => { assertServiceable(config) }).toThrow(/resolves no models/)
   })
 })

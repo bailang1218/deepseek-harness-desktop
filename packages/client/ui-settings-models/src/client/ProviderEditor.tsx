@@ -4,8 +4,9 @@
  * environment-variable name — a typed key stores through `credentials.set`
  * under the profile's reference, deriving `<ROUTE>_API_KEY` when the profile
  * has none. The pi-ai profile records that derivation as `apiKeyEnv` only when
- * a key is entered; a blank key materializes a reference-free profile for
- * provider-native authentication);
+ * a key is entered; an inactive provider template keeps its advertised
+ * reference, while a blank key on an untemplated route materializes a
+ * reference-free profile for provider-native authentication);
  * the collapsed 自定义设置 area carries the per-family extras (`baseURL` for
  * both families, DeepSeek's id/name/context-window model catalog, and the
  * display name and wire protocol of a pi-ai route the adapter does not ship —
@@ -30,7 +31,7 @@ import {
 import { apiKeyFailure } from './apiKey.ts'
 import { EditorFooter } from './EditorFooter.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
-import { deriveKeyRef, messageOf, protocolChoices } from './store.ts'
+import { deriveKeyRef, effectiveProviderProfile, messageOf, protocolChoices } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -139,7 +140,7 @@ function refFor(
   path: readonly string[],
   provider: string,
 ): string {
-  const profile = schema.getPath(namespace.value, path)
+  const profile = effectiveProviderProfile(namespace, path, schema)
   const named = typeof profile === 'object' && profile !== null
     ? (profile as { apiKeyEnv?: unknown }).apiKeyEnv
     : undefined
@@ -167,7 +168,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [expectedRevision, setExpectedRevision] = useState(() => namespace.revision)
   const root = useMemo(() => schema.rehydrate(namespace.schema), [namespace.schema, schema])
   const node = useMemo(() => schema.nodeAtPath(root, settingsPath), [root, schema, settingsPath])
-  const fallback = schema.getPath(namespace.value, settingsPath)
+  const resolvedProfile = schema.getPath(namespace.value, settingsPath)
+  const fallback = effectiveProviderProfile(namespace, settingsPath, schema)
   const disabled = props.readOnly || busy
   const layout = layoutOf(namespace.ns)
   const keyRef = refFor(schema, namespace, settingsPath, props.provider)
@@ -270,7 +272,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       if (sectionError !== undefined) return sectionError
     }
     const materializesNativeProfile = layout === 'pi-ai'
-      && fallback === undefined
+      && resolvedProfile === undefined
       && committedOriginal === undefined
       && Object.keys(next).length === 0
     const ops: SettingsPathOpView[] = props.credentialOnly === true
@@ -334,7 +336,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    */
   const inheritedModels = (): unknown => {
     const pinned = schema.getPath(namespace.base, [...settingsPath, 'models'])
-    return pinned ?? schema.nodeAtPath(root, [...settingsPath, 'models'])?.meta.default
+    const template = layout === 'pi-ai'
+      ? schema.getPath(namespace.value, ['providerDefaults', props.provider, 'models'])
+      : undefined
+    return pinned ?? template ?? schema.nodeAtPath(root, [...settingsPath, 'models'])?.meta.default
   }
 
   /**

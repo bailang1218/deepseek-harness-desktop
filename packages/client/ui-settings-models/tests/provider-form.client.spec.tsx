@@ -22,6 +22,18 @@ const PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages
 
 /** The pi-ai profile shape as the host serializes it, including the layer-1 fields. */
 const PiAiConfig = Schema.object({
+  providerDefaults: Schema.dict(Schema.object({
+    apiKeyEnv: Schema.string().role('credential-ref'),
+    displayName: Schema.string(),
+    api: Schema.union(PROTOCOLS),
+    baseURL: Schema.string(),
+    models: Schema.array(Schema.object({
+      id: Schema.string().required(),
+      name: Schema.string(),
+      contextWindow: Schema.number(),
+      maxTokens: Schema.number(),
+    })),
+  })),
   providers: Schema.dict(Schema.object({
     apiKey: Schema.string().role('secret'),
     apiKeyEnv: Schema.string().role('credential-ref'),
@@ -50,14 +62,15 @@ function piAiNamespace(
   providers: Record<string, unknown>,
   userProviders: Record<string, unknown> = providers,
   baseProviders: Record<string, unknown> = {},
+  providerDefaults: Record<string, unknown> = {},
 ): SettingsNamespaceView {
   return {
     ns: 'llm-pi-ai',
     schema: JSON.parse(JSON.stringify(PiAiConfig.toJSON())) as unknown,
     // `value` is the effective section; `user` is only the layer this page
     // writes. They differ whenever a composition `base` supplies something.
-    value: { providers },
-    base: { providers: baseProviders },
+    value: { providerDefaults, providers },
+    base: { providerDefaults, providers: baseProviders },
     user: { providers: userProviders },
     applies: 'live',
     secrets: [],
@@ -73,6 +86,8 @@ function scriptedFace(options: {
   baseProviders?: Record<string, unknown>
   /** Routes the adapter reports as hand-declared; the rest come back as shipped. */
   declaredRoutes?: readonly string[]
+  /** Inactive provider templates advertised by the composition. */
+  providerDefaults?: Record<string, unknown>
   discover?: ReturnType<typeof vi.fn>
   mutate?: ReturnType<typeof vi.fn>
   set?: ReturnType<typeof vi.fn>
@@ -80,19 +95,25 @@ function scriptedFace(options: {
   const providers = options.providers ?? {
     openai: { apiKeyEnv: 'OPENAI_API_KEY', baseURL: 'https://proxy.example/v1' },
   }
-  const namespace = piAiNamespace(providers, options.userProviders ?? providers, options.baseProviders ?? {})
+  const providerDefaults = options.providerDefaults ?? {}
+  const namespace = piAiNamespace(
+    providers,
+    options.userProviders ?? providers,
+    options.baseProviders ?? {},
+    providerDefaults,
+  )
   const discover = options.discover ?? vi.fn(() => Promise.resolve(ok({ models: [] })))
   const mutate = options.mutate ?? vi.fn(() => Promise.resolve(ok(namespace)))
   const set = options.set ?? vi.fn(() => Promise.resolve(ok({})))
   const face = {
     llm: {
       providers: vi.fn(() => Promise.resolve(ok({
-        providers: Object.keys(providers).map(provider => ({
+        providers: [...new Set([...Object.keys(providerDefaults), ...Object.keys(providers)])].map(provider => ({
           provider,
-          displayName: provider,
+          displayName: (providerDefaults[provider] as { displayName?: string } | undefined)?.displayName ?? provider,
           settingsNs: 'llm-pi-ai',
           settingsPath: ['providers', provider],
-          active: true,
+          active: provider in providers,
           declared: options.declaredRoutes?.includes(provider) ?? false,
         })),
       }))),
@@ -631,6 +652,40 @@ describe('endpoint interrogation', () => {
 })
 
 describe('provider rows', () => {
+  it('activates an inactive provider default without copying its template into user settings', async () => {
+    const { mutate, set } = await mountSection({
+      providers: {},
+      userProviders: {},
+      providerDefaults: {
+        orcarouter: {
+          displayName: 'OrcaRouter',
+          apiKeyEnv: 'ORCAROUTER_API_KEY',
+          api: 'openai-completions',
+          baseURL: 'https://api.orcarouter.ai/v1',
+          models: [{ id: 'orcarouter/free', name: 'OrcaRouter Free' }],
+        },
+      },
+    })
+
+    fireEvent.click(screen.getByText(en.add))
+    expect(screen.getByLabelText<HTMLSelectElement>(en.provider).value).toBe('orcarouter')
+    fireEvent.click(screen.getByText(en.customized))
+    expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).placeholder)
+      .toBe('https://api.orcarouter.ai/v1')
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('orcarouter/free')
+
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-orca-test' } })
+    fireEvent.click(screen.getByText(en.apply))
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(firstMutate(mutate).ops).toEqual([{
+      op: 'set',
+      path: ['providers', 'orcarouter'],
+      value: {},
+    }])
+    expect(set).toHaveBeenCalledWith({ ref: 'ORCAROUTER_API_KEY', value: 'sk-orca-test' })
+  })
+
   it('tags the routes the adapter declared, and only those', async () => {
     await mountSection({
       providers: {

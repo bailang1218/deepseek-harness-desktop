@@ -38,7 +38,7 @@ interface ServiceRole {
   note: string
 }
 
-interface ExamplePlugin {
+export interface ExamplePlugin {
   id: string
   name: string
 }
@@ -697,26 +697,44 @@ function renderCapabilitySeams(pkgs: Pkg[], services: readonly ServiceEntry[]): 
   return lines.join('\n')
 }
 
-function parseExampleCordis(rel: string): ExamplePlugin[] {
-  const text = readFileSync(resolve(root, rel), 'utf8')
+/**
+ * Read plugin rows at the shallowest `- id:` indentation in a Cordis file.
+ * Nested configuration may use the same `id`/`name` shape for models, agents,
+ * or presets; those values are not composition nodes.
+ * @param text - Cordis YAML source.
+ * @returns plugin identities in source order.
+  */
+export function parseCordisPlugins(text: string): ExamplePlugin[] {
+  const lines = text.split('\n')
+  const idIndents = lines.flatMap((line) => {
+    const match = /^(\s*)-\s+id:\s+(.+?)\s*$/.exec(line)
+    return match?.[1] === undefined ? [] : [match[1].length]
+  })
+  const pluginIndent = Math.min(...idIndents)
   const plugins: ExamplePlugin[] = []
   let current: { id: string; name?: string } | null = null
   const flush = (): void => {
     if (current?.name) plugins.push({ id: current.id, name: current.name })
   }
-  for (const line of text.split('\n')) {
+  for (const line of lines) {
     // Top-level rows (`- id:`) and bundle-patch insert rows (`    - id:`).
-    const id = /^\s*-\s+id:\s+(.+?)\s*$/.exec(line)
-    if (id?.[1] !== undefined) {
+    const id = /^(\s*)-\s+id:\s+(.+?)\s*$/.exec(line)
+    if (id?.[1] !== undefined && id[1].length === pluginIndent && id[2] !== undefined) {
       flush()
-      current = { id: stripYamlScalar(id[1]) }
+      current = { id: stripYamlScalar(id[2]) }
       continue
     }
-    const name = /^\s+name:\s+(.+?)\s*$/.exec(line)
-    if (name?.[1] !== undefined && current) current.name = stripYamlScalar(name[1])
+    const name = /^(\s*)name:\s+(.+?)\s*$/.exec(line)
+    if (name?.[1] !== undefined && name[1].length === pluginIndent + 2 && name[2] !== undefined && current) {
+      current.name = stripYamlScalar(name[2])
+    }
   }
   flush()
   return plugins
+}
+
+function parseExampleCordis(rel: string): ExamplePlugin[] {
+  return parseCordisPlugins(readFileSync(resolve(root, rel), 'utf8'))
 }
 
 function stripYamlScalar(value: string): string {

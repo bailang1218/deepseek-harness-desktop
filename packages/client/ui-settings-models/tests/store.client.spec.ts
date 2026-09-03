@@ -219,6 +219,48 @@ describe('ModelsSettingsStore', () => {
 })
 
 describe('edge joins', () => {
+  it('describes the credential named by an inactive pi-ai provider default', async () => {
+    const { face, mirror, seenRefs } = api({
+      describeSettings: () => Promise.resolve(ok({
+        writable: true,
+        hasDocument: false,
+        namespaces: [{
+          ns: 'llm-pi-ai',
+          schema: {},
+          value: {
+            providerDefaults: { orcarouter: { apiKeyEnv: 'ORCAROUTER_API_KEY' } },
+            providers: {},
+          },
+          base: { providerDefaults: { orcarouter: { apiKeyEnv: 'ORCAROUTER_API_KEY' } } },
+          user: { providers: {} },
+          applies: 'live' as const,
+          secrets: [],
+          revision: 0,
+        }] as never,
+      })),
+      providers: () => Promise.resolve(ok({
+        providers: [{
+          provider: 'orcarouter',
+          displayName: 'OrcaRouter',
+          settingsNs: 'llm-pi-ai',
+          settingsPath: ['providers', 'orcarouter'],
+          active: false,
+          declared: false,
+        }] as never,
+      })),
+    })
+    const store = new ModelsSettingsStore(face, settingsSchema, mirror)
+
+    await store.load()
+
+    expect(seenRefs).toEqual([['ORCAROUTER_API_KEY']])
+    expect(store.store.getSnapshot().rows[0]).toMatchObject({
+      configured: false,
+      removable: false,
+      apiKeyEnv: 'ORCAROUTER_API_KEY',
+    })
+  })
+
   it('treats a non-object profile as having no credential reference', async () => {
     const { face, mirror } = api({
       describeSettings: () => Promise.resolve(ok({
