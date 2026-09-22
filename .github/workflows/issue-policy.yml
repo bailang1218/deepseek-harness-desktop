@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   policy:
+    # The policy configuration and Project App belong to this upstream repository.
+    if: github.repository == 'deepseek-harness/deepseek-harness'
     name: Issue policy
     runs-on: ubuntu-latest
     steps:

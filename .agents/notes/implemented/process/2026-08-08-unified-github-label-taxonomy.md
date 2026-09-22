@@ -12,6 +12,8 @@ Issues already have a native Type and a separate source taxonomy. Reusing pull r
 
 ## Decision
 
+The Issue policy and lifecycle workflows run only in `deepseek-harness/deepseek-harness`, matching the organization, repository, and Project App in their configuration. Community copies skip these organization-specific jobs; their code, build, and test workflows remain independent. Adopting this taxonomy in another repository requires a repository-specific policy and Project configuration.
+
 Every open or merged pull request carries exactly one canonical `kind/*` label and at least one materially affected `area/*` label. Closed pull requests that were never merged retain migrated historical assignments but do not receive invented missing classification. Operational labels may coexist without satisfying either dimension.
 
 ### Kinds

@@ -35,6 +35,8 @@ concurrency:
 
 jobs:
   lifecycle:
+    # The policy configuration and Project App belong to this upstream repository.
+    if: github.repository == 'deepseek-harness/deepseek-harness'
     name: Issue lifecycle
     # Runs on every pull_request_review event so the check reports success rather
     # than a gray "skipped" segment. The token-creating and board-mutating steps
