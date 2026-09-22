@@ -91,8 +91,8 @@ describe('desktop runtime archive', () => {
   })
 
   it('keeps pnpm deploy staging outside the source workspace', () => {
-    expect(() => assertExternalDeployDirectory('C:\\work\\dsh', 'C:\\temp\\dsh-runtime')).not.toThrow()
-    expect(() => assertExternalDeployDirectory('C:\\work\\dsh', 'C:\\work\\dsh\\apps\\desktop\\runtime'))
+    expect(() => { assertExternalDeployDirectory('C:\\work\\dsh', 'C:\\temp\\dsh-runtime') }).not.toThrow()
+    expect(() => { assertExternalDeployDirectory('C:\\work\\dsh', 'C:\\work\\dsh\\apps\\desktop\\runtime') })
       .toThrow(/outside the workspace/u)
   })
 

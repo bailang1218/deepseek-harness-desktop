@@ -21,14 +21,14 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return (actual.writeFile as (path: unknown, ...args: never[]) => Promise<void>)(path, ...rest)
     }) as typeof actual.writeFile,
-    rename: (async (...args: Parameters<typeof actual.rename>) => {
+    rename: async (...args: Parameters<typeof actual.rename>) => {
       state.renameCalls += 1
       if (state.renameFailures > 0) {
         state.renameFailures -= 1
         throw Object.assign(new Error('EPERM: injected transient replacement lock'), { code: 'EPERM' })
       }
       return actual.rename(...args)
-    }) as typeof actual.rename,
+    },
   }
 })
 

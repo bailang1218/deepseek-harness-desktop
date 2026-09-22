@@ -26,13 +26,16 @@ Internal inference cost is not the limiting constraint, so the workflow optimize
 
 `workflow_dispatch` + `push` to `main`/`master` + nightly `schedule` (`17 0 * * *`, 08:17 Asia/Shanghai) + `pull_request`. Push gives a post-merge signal; schedule catches external-API drift; dispatch is the manual escape hatch; and trusted pull requests get a pre-merge gate. That pre-merge signal deliberately accepts the larger key-exposure surface described under § Security.
 
+Automatic push, pull-request, and scheduled runs require the repository variable `DSH_ENABLE_LIVE_E2E=true` and the `DEEPSEEK_API_KEY_EXTERNAL` secret. Community distributions without API credentials leave the variable unset; the live job is skipped, which is not proof of live-provider correctness. Manual dispatch bypasses the opt-in variable and retains the mandatory secret preflight. The keyless CI workflow remains independent.
+
 ### The untrusted-PR gate
 
 GitHub withholds repo secrets from two kinds of PR: those from **forks**, and **Dependabot** PRs (same-repo branch, so `head.repo.fork == false`, but secrets are still withheld). A job-level `if:` skips the whole job for both:
 
 ```
-github.event_name != 'pull_request'
-  || !(github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]')
+(github.event_name == 'workflow_dispatch' || vars.DSH_ENABLE_LIVE_E2E == 'true')
+  && (github.event_name != 'pull_request'
+  || !(github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]'))
 ```
 
 The Dependabot clause keys on the PR **author** (`pull_request.user.login`), not `github.actor` (the run trigger): a maintainer who reopens or re-runs a Dependabot PR would make `github.actor` a human while the PR is still keyless, and an author-based test stays correct across that. A job skipped by a **job-level** `if:` reports as a *successful* check (unlike a workflow/trigger-level skip, which stays pending), so this workflow is safe to mark as a required status check if desired — a fork/Dependabot PR's skipped-but-green check does not block the merge.

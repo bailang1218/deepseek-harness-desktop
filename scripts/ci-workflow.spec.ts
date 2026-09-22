@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import * as yaml from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 
@@ -236,6 +237,30 @@ describe('CI workflow', () => {
 })
 
 describe('DeepSeek e2e workflow', () => {
+  it.each([
+    ['schedule', '', false, 'whitewolf', false],
+    ['push', '', false, 'whitewolf', false],
+    ['pull_request', '', false, 'whitewolf', false],
+    ['workflow_dispatch', '', false, 'whitewolf', true],
+    ['schedule', 'true', false, 'whitewolf', true],
+    ['push', 'true', false, 'whitewolf', true],
+    ['pull_request', 'true', false, 'whitewolf', true],
+    ['pull_request', 'true', true, 'contributor', false],
+    ['pull_request', 'true', false, 'dependabot[bot]', false],
+  ])('gates %s with opt-in %s, fork %s, author %s', (event, enabled, fork, author, expected) => {
+    const job = workflowJob(loadWorkflow('.github/workflows/e2e.yml'), 'e2e')
+    if (typeof job.if !== 'string') throw new TypeError('e2e must define an opt-in expression')
+    const result: unknown = runInNewContext(job.if, {
+      vars: { DSH_ENABLE_LIVE_E2E: enabled },
+      github: {
+        event_name: event,
+        actor: 'whitewolf',
+        event: { pull_request: { head: { repo: { fork } }, user: { login: author } } },
+      },
+    })
+    expect(result).toBe(expected)
+  })
+
   it('prepares bubblewrap from the pinned payload without a package transaction', () => {
     const workflow = loadWorkflow('.github/workflows/e2e.yml')
     const e2e = workflowJob(workflow, 'e2e')
