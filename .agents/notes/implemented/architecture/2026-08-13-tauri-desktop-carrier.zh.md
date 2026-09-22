@@ -10,6 +10,8 @@ Web profile 是由 Node CLI 提供服务的本地应用，但下载源码仓库�
 
 ## Decision
 
+桌面依赖清单与 Python 运行时清单一样描述部署闭包，因此 Knip 不对该工作区进行 JavaScript 导入可达性分析。TUI 组合包显式保留通过 YAML 补丁加载的 JSON-RPC 服务依赖。运行时打包与 profile 测试验证这些动态依赖。
+
 桌面载体保留独立的安装器版本，不属于核心 `dsh` npm 发布族。核心发布验证仍要求所有选中的核心成员使用相同版本；桌面安装器通过自己的标签和产物发布。
 
 `apps/desktop` 是现有 `dsh web` 入口的 Tauri v2 载体。产品依赖闭包跟随仓库中的 DeepSeek Harness 官方 0.1.0-rc.8 源码树，载体与 `tui` bundle 则保留为本地发行包。发布构建会打包经过官方校验和验证的 Node 运行时与 `pnpm deploy` 生产依赖闭包；Rust 宿主以零端口和 `--no-open` 启动该 CLI，等待其回环就绪 URL，然后显示工作台 WebView，不再把同一页面交给系统浏览器。第二个透明 WebView 独立于工作台窗口承载桌宠。两个 WebView 都只能导航到 CLI 明确报告的精确回环来源，并且都不获得通用 Tauri 命令、Shell、文件系统或进程 API。运行时准备工作位于 UI 线程之外，因此首次启动解压版本化缓存时，启动页仍能保持响应。

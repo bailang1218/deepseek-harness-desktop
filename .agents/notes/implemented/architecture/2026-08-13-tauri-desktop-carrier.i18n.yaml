@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-08-13-tauri-desktop-carrier.md
-2026-08-13-tauri-desktop-carrier.md: fcb97dd77b1456699a94d3cea153ef1a81c5f0ea
-2026-08-13-tauri-desktop-carrier.zh.md: 6cb2cc15e64e892030fda3ed9c639e6793fa3bd2
+2026-08-13-tauri-desktop-carrier.md: 69ef98a236dc4fb2294607f4ab5a8b90726ed71b
+2026-08-13-tauri-desktop-carrier.zh.md: 7b19991c805e3a65d6c6e8c8c5375985cb7de92b
