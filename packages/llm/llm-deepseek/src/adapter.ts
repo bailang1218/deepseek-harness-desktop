@@ -225,6 +225,26 @@ export function httpErrorCode(status: number, error?: WireError['error']): strin
   return `HTTP_${status}`
 }
 
+/** Preserve provider HTTP diagnostics for both balance and generation requests. */
+async function httpResponseError(response: Response): Promise<LlmError> {
+  let message = `DeepSeek API error (HTTP ${response.status})`
+  let providerError: WireError['error']
+  try {
+    const parsed = await response.json() as WireError
+    providerError = parsed.error
+    if (providerError?.message) message = providerError.message
+  } catch {
+    // The status remains actionable when an intermediary returned non-JSON.
+  }
+  const delay = providerRetryAfterMs(response.headers.get('retry-after'))
+  const id = requestId(response.headers)
+  return new LlmError(message, httpErrorCode(response.status, providerError), {
+    status: response.status,
+    ...delay === undefined ? {} : { providerRetryAfterMs: delay },
+    ...id === undefined ? {} : { requestId: id },
+  })
+}
+
 /**
  * The first real `LlmAdapter`. One instance serves every model name it was
  * registered under (the harness model name IS the wire model name).
@@ -318,24 +338,7 @@ export class DeepSeekAdapter extends LlmAdapter {
       }
       throw new LlmError('DeepSeek balance request failed', 'TRANSPORT', { cause: error })
     }
-    if (!response.ok) {
-      let message = `DeepSeek API error (HTTP ${response.status})`
-      let providerError: WireError['error']
-      try {
-        const parsed = await response.json() as WireError
-        providerError = parsed.error
-        if (providerError?.message) message = providerError.message
-      } catch {
-        // The status remains actionable when an intermediary returned non-JSON.
-      }
-      const delay = providerRetryAfterMs(response.headers.get('retry-after'))
-      const id = requestId(response.headers)
-      throw new LlmError(message, httpErrorCode(response.status, providerError), {
-        status: response.status,
-        ...delay === undefined ? {} : { providerRetryAfterMs: delay },
-        ...id === undefined ? {} : { requestId: id },
-      })
-    }
+    if (!response.ok) throw await httpResponseError(response)
     let value: unknown
     try {
       value = await response.json()
@@ -478,25 +481,7 @@ export class DeepSeekAdapter extends LlmAdapter {
       )
     }
 
-    if (!response.ok) {
-      let message = `DeepSeek API error (HTTP ${response.status})`
-      let providerError: WireError['error']
-      try {
-        const parsed = await response.json() as WireError
-        providerError = parsed.error
-        if (providerError?.message) message = providerError.message
-      } catch {
-        // Only swallow error-body parsing: the HTTP status still identifies the
-        // failure, so malformed gateway JSON must not mask it.
-      }
-      const delay = providerRetryAfterMs(response.headers.get('retry-after'))
-      const id = requestId(response.headers)
-      throw new LlmError(message, httpErrorCode(response.status, providerError), {
-        status: response.status,
-        ...delay === undefined ? {} : { providerRetryAfterMs: delay },
-        ...id === undefined ? {} : { requestId: id },
-      })
-    }
+    if (!response.ok) throw await httpResponseError(response)
     if (!response.body) {
       throw new LlmError('DeepSeek API returned no response body', 'EMPTY_RESPONSE')
     }

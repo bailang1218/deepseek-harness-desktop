@@ -41,6 +41,17 @@ afterEach(() => {
 })
 
 describe('release families', () => {
+  it('keeps the independently versioned desktop installer out of core npm releases', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-desktop-release-'))
+    roots.push(root)
+    write(join(root, 'apps/cli/package.json'), '{"name":"@deepseek-ai/dsh","version":"0.1.1-rc.1"}\n')
+    write(join(root, 'apps/desktop/package.json'), '{"name":"@deepseek-ai/dsh-desktop","version":"0.1.12","private":true}\n')
+    const family = releaseFamily('dsh')
+    const members = family.members(root)
+    expect(members.map(member => member.directory)).toEqual(['apps/cli'])
+    expect(() => { family.verifyVersions(members) }).not.toThrow()
+  })
+
   it('excludes private experimental packages from the dsh release', () => {
     const members = releaseFamily('dsh').members(resolve(import.meta.dirname, '../..'))
 

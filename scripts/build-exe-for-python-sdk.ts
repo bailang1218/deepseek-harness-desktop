@@ -8,10 +8,12 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
-import { chmod, copyFile, cp, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { resolveLinuxNodePtyAddon } from './build-exe-for-python-sdk-native-pty.ts'
+
+import { copyPackageFiles, findRuntimeLink } from './runtime-package-files.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -257,6 +259,8 @@ class SingleExeBuild {
       '--config.node-linker=hoisted',
       '--config.auto-install-peers=false',
       '--config.link-workspace-packages=true',
+      // Desktop-only patches are outside this filtered runtime closure.
+      '--config.allow-unused-patches=true',
       this.staging,
     ])
     await this.restoreLegacyHoists()
@@ -295,12 +299,7 @@ class SingleExeBuild {
         )
       }
       await mkdir(dirname(destination), { recursive: true })
-      const nestedNodeModules = join(source, 'node_modules')
-      await cp(source, destination, {
-        recursive: true,
-        dereference: true,
-        filter: path => path !== nestedNodeModules && !path.startsWith(nestedNodeModules + sep),
-      })
+      await copyPackageFiles(source, destination)
       restored.push(dependency)
     }
     const stillMissing = Object.keys(manifest.dependencies ?? {})
@@ -320,41 +319,23 @@ class SingleExeBuild {
       return
     }
     const nodeModules = join(this.staging, 'node_modules')
-    let remaining = await this.findSymlink(nodeModules)
+    let remaining = await findRuntimeLink(nodeModules)
     while (remaining !== undefined) {
       const segments = remaining.slice(nodeModules.length + 1).split(sep)
       const binIndex = segments.lastIndexOf('.bin')
       if (binIndex >= 0) {
         await rm(join(nodeModules, ...segments.slice(0, binIndex + 1)), { recursive: true, force: true })
-        remaining = await this.findSymlink(nodeModules)
+        remaining = await findRuntimeLink(nodeModules)
         continue
       }
       const destination = remaining
       const source = await realpath(destination)
-      const nestedNodeModules = join(source, 'node_modules')
       await rm(destination, { recursive: true, force: true })
-      await cp(source, destination, {
-        recursive: true,
-        dereference: true,
-        filter: path => path !== nestedNodeModules && !path.startsWith(nestedNodeModules + sep),
-      })
-      remaining = await this.findSymlink(nodeModules)
+      await copyPackageFiles(source, destination)
+      remaining = await findRuntimeLink(nodeModules)
     }
   }
 
-  /** Return the first symbolic link below a directory, if one exists. */
-  private async findSymlink(directory: string): Promise<string | undefined> {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name)
-      const metadata = await lstat(path)
-      if (metadata.isSymbolicLink()) return path
-      if (metadata.isDirectory()) {
-        const nested = await this.findSymlink(path)
-        if (nested !== undefined) return nested
-      }
-    }
-    return undefined
-  }
 
   /** Add the executable entry and pkg assets to the staged manifest. */
   async injectPkgConfig(): Promise<void> {

@@ -18,6 +18,10 @@ updates:
 
   - package-ecosystem: "uv"
     directory: "/python/sdk"
+    # The runtime is an editable sibling, versioned with the SDK release.
+    # Updating it from PyPI selects versions that this checkout cannot resolve.
+    ignore:
+      - dependency-name: "deepseek-harness-runtime-bin"
     schedule:
       interval: "cron"
       cronjob: "0 4 * * *"

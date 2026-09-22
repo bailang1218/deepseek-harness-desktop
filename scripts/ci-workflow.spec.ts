@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import * as yaml from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 
@@ -8,6 +9,22 @@ const runnerPrivatePnpmDestination = '${{ runner.temp }}/setup-pnpm'
 const nativeWindowsPnpmDestination = '${{ runner.temp }}/setup-pnpm-js'
 
 describe('CI workflow', () => {
+  it('uses available hosted runners unless a provisioned pool is explicitly selected', () => {
+    const workflow = loadWorkflow('.github/workflows/ci.yml')
+    for (const [name, expected] of [['node-24', 'ubuntu-24.04'], ['node-24-coverage', 'ubuntu-24.04'], ['node-24-consumers', 'ubuntu-24.04'], ['windows-native', 'windows-2025']] as const) {
+      const expression = workflowJob(workflow, name)['runs-on']
+      if (typeof expression !== 'string') throw new TypeError('runner selector must be an expression')
+      const evaluate = (vars: Record<string, string>, author: string): unknown => runInNewContext(
+        expression.trim().slice(3, -2),
+        { vars, github: { event: { pull_request: { user: { login: author } } } }, fromJSON: JSON.parse },
+      )
+      expect(evaluate({}, 'bailang1218')).toBe(expected)
+      const platform = name === 'windows-native' ? 'WINDOWS' : 'LINUX'
+      expect(evaluate({ [`DSH_CI_${platform}_RUNNER`]: 'configured-pool' }, 'bailang1218')).toBe('configured-pool')
+      expect(evaluate({ [`DSH_CI_FAILOVER_${platform}`]: 'selfhosted' }, 'dependabot[bot]')).toBe(expected)
+    }
+  })
+
   it('isolates every pnpm action setup destination per runner', () => {
     const files = ['.github/workflows/ci.yml', '.github/workflows/ci-master.yml']
     const setups: Array<{ jobName: string; step: unknown }> = []
@@ -80,7 +97,7 @@ describe('CI workflow', () => {
     expect(windowsNative['runs-on']).not.toContain('DSH_CI_FAILOVER_LINUX')
     expect(windowsNative['runs-on']).toContain('self-hosted')
     expect(windowsNative['runs-on']).toContain('dsh-win-ci')
-    expect(windowsNative['runs-on']).toContain('dsh-windows-2025-16core')
+    expect(windowsNative['runs-on']).toContain("vars.DSH_CI_WINDOWS_RUNNER || 'windows-2025'")
     expect(windowsNative.name).toBe('windows node 24 / native complete')
     expect(windowsNative.if).toBe("github.event_name == 'pull_request'")
     expect(windowsNative.env).toMatchObject({
@@ -97,7 +114,7 @@ describe('CI workflow', () => {
     expect(wineAptCache['runs-on']).toBe('ubuntu-latest')
 
     // serial-windows: master-only standby, self-hosted, non-blocking, lives in ci-master.
-    expect(serialWindows.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+    expect(serialWindows.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DSH_ENABLE_STANDBY_CI == 'true'")
     expect(serialWindows['runs-on']).toEqual(['self-hosted', 'dsh-win-ci', 'windows'])
     expect(serialWindows.name).toBe('serial / windows (self-hosted standby)')
 
@@ -163,7 +180,7 @@ describe('CI workflow', () => {
       if (!isRecord(job)) throw new TypeError(`${name} must be defined`)
       expect(job.concurrency).toBeUndefined()
       // Both stay master-push-only; that is what makes the push carve-out safe.
-      expect(job.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+      expect(job.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master' && vars.DSH_ENABLE_STANDBY_CI == 'true'")
     }
 
     // What bounds the cost of exempting push: a master push may only carry the
@@ -236,6 +253,30 @@ describe('CI workflow', () => {
 })
 
 describe('DeepSeek e2e workflow', () => {
+  it.each([
+    ['schedule', '', false, 'whitewolf', false],
+    ['push', '', false, 'whitewolf', false],
+    ['pull_request', '', false, 'whitewolf', false],
+    ['workflow_dispatch', '', false, 'whitewolf', true],
+    ['schedule', 'true', false, 'whitewolf', true],
+    ['push', 'true', false, 'whitewolf', true],
+    ['pull_request', 'true', false, 'whitewolf', true],
+    ['pull_request', 'true', true, 'contributor', false],
+    ['pull_request', 'true', false, 'dependabot[bot]', false],
+  ])('gates %s with opt-in %s, fork %s, author %s', (event, enabled, fork, author, expected) => {
+    const job = workflowJob(loadWorkflow('.github/workflows/e2e.yml'), 'e2e')
+    if (typeof job.if !== 'string') throw new TypeError('e2e must define an opt-in expression')
+    const result: unknown = runInNewContext(job.if, {
+      vars: { DSH_ENABLE_LIVE_E2E: enabled },
+      github: {
+        event_name: event,
+        actor: 'whitewolf',
+        event: { pull_request: { head: { repo: { fork } }, user: { login: author } } },
+      },
+    })
+    expect(result).toBe(expected)
+  })
+
   it('prepares bubblewrap from the pinned payload without a package transaction', () => {
     const workflow = loadWorkflow('.github/workflows/e2e.yml')
     const e2e = workflowJob(workflow, 'e2e')
@@ -430,13 +471,12 @@ describe('Issue lifecycle workflow', () => {
     const lifecycleJob = workflowJob(lifecycle, 'lifecycle')
     if (!Array.isArray(lifecycleJob.steps)) throw new TypeError('Issue lifecycle job must define steps')
 
-    // The job has no job-level `if`, so it is listed on every pull_request /
-    // pull_request_review event and reports success instead of a gray skip. The
-    // write-capable steps are gated at step level so approved/commented reviews
-    // never mint a Project/Issue App token nor touch the board.
+    // Organization policy applies only where its configured Project and App live.
+    // Within that repository, approved/commented reviews never mint an App token.
     expect(lifecycle.on).toHaveProperty('pull_request')
     expect(lifecycle.on).toHaveProperty('pull_request_review')
-    expect(lifecycleJob.if).toBeUndefined()
+    expect(lifecycleJob.if).toBe("github.repository == 'deepseek-harness/deepseek-harness'")
+    expect(workflowJob(policy, 'policy').if).toBe(lifecycleJob.if)
     // Keep the subscription-type gates: issue-lifecycle does not re-subscribe
     // ready_for_review (issue-policy owns that) and only reacts to submitted
     // review events.

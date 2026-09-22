@@ -3,6 +3,8 @@ import {
   CallId,
   LlmAdapter,
   ReasoningEffortId,
+  resolveRetryPolicy,
+  type ResolvedRetryPolicy,
   type GenerateOptions,
   type LlmResolvedModelInfo,
   type StreamChunk,
@@ -13,6 +15,11 @@ const OFF = ReasoningEffortId('off')
 
 /** Keyless headless-agent adapter: one real bash call followed by a final answer. */
 class CliMockAdapter extends LlmAdapter {
+  /** This fixture exercises terminal failure; retry behavior has a separate scenario. */
+  override providerRetryPolicy(): ResolvedRetryPolicy {
+    return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'cli-mock')
+  }
+
   override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
     return {
       provider,
