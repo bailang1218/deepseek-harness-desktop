@@ -1,6 +1,6 @@
 /** Target-specific Node distribution data used by the desktop runtime builder. */
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 
 export interface DesktopTarget {
   /** Rust target triple consumed by Tauri and Cargo. */
@@ -103,7 +103,7 @@ export function wixStagingCargoTargetDirectory(
   const defaultTargetDirectory = join(repositoryRoot, 'apps/desktop/src-tauri/target')
   if (platform !== 'win32' || !/[&<>]/u.test(defaultTargetDirectory)) return undefined
   const fingerprint = createHash('sha256').update(repositoryRoot).digest('hex').slice(0, 12)
-  const staged = join(temporaryDirectory, `dsh-desktop-target-${fingerprint}`)
+  const staged = win32.join(temporaryDirectory, `dsh-desktop-target-${fingerprint}`)
   if (/[&<>]/u.test(staged)) {
     throw new Error(`temporary Cargo target path is not WiX-safe: ${staged}`)
   }

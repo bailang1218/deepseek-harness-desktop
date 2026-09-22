@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-07-26-ci-failover-runbook.md
-2026-07-26-ci-failover-runbook.md: 7e4c95232a3d22ca4e70626348c476dfbcff0025
-2026-07-26-ci-failover-runbook.zh.md: 195f2b3fe16b8380360787dd9abb96c291e92ba8
+2026-07-26-ci-failover-runbook.md: 1d1a3703488070336f028bafe73b31abc248eddc
+2026-07-26-ci-failover-runbook.zh.md: 204e41cbe0f11e66b0fddd9d96997f40c2a36e98

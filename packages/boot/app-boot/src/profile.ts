@@ -237,25 +237,11 @@ export function healProfilesModuleFallback(installAnchor: string, home: string =
   const links = new Map<string, string>()
   /* v8 ignore next -- a real app manifest always declares its name */
   if (appManifest.name !== undefined) links.set(appManifest.name, dirname(installAnchor))
-  // BFS over the resolvable dependency graph; the visited set is the link
-  // map itself (first resolution wins, matching Node's own nearest-wins).
-  const queue: { anchor: string; manifest: ProfileManifest }[] = [{ anchor: installAnchor, manifest: appManifest }]
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-    // Peer dependencies participate: Service Definition packages (dsh-subprocess,
-    // dsh-compaction, ...) are peers of their implementations, never plain
-    // dependencies, yet out-of-tree plugins import them directly.
-    /* v8 ignore next -- a real app manifest always declares dependencies */
-    for (const dep of [...Object.keys(next.manifest.dependencies ?? {}), ...Object.keys(next.manifest.peerDependencies ?? {})]) {
-      if (links.has(dep)) continue
-      const dir = packageDirFromAnchor(next.anchor, dep)
-      // A declared-but-uninstalled dependency cannot be a loader-visible
-      // plugin; skip it rather than fail the whole boot.
-      if (dir === undefined) continue
-      const physicalDir = realpathSync(dir)
-      links.set(dep, physicalDir)
-      const manifestPath = join(physicalDir, 'package.json')
-      queue.push({ anchor: manifestPath, manifest: JSON.parse(readFileSync(manifestPath, 'utf8')) as ProfileManifest })
-    }
+  for (const [dependency, parent] of installationResolutionParents(installAnchor)) {
+    if (links.has(dependency)) continue
+    const directory = packageDirFromAnchor(parent, dependency)
+    /* v8 ignore next -- the synchronous traversal already resolved this dependency from the same anchor */
+    if (directory !== undefined) links.set(dependency, realpathSync(directory))
   }
   for (const [packageName, target] of links) {
     const link = join(modulesDir, packageName)

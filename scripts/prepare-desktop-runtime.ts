@@ -29,6 +29,8 @@ import {
   resolveDesktopTarget,
 } from './desktop-runtime.ts'
 
+import { copyPackageFiles, findRuntimeLink } from './runtime-package-files.ts'
+
 const NODE_VERSION = '24.14.0'
 const ARCHIVED_WEB_BOOT_TIMEOUT_MS = 180_000
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -55,18 +57,6 @@ interface RuntimeLink {
   target: string
 }
 
-async function findRuntimeLink(directory: string): Promise<string | undefined> {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name)
-    const metadata = await lstat(path)
-    if (metadata.isSymbolicLink()) return path
-    if (metadata.isDirectory()) {
-      const nested = await findRuntimeLink(path)
-      if (nested !== undefined) return nested
-    }
-  }
-  return undefined
-}
 
 export async function restoreLegacyHoists(
   appDir: string,
@@ -84,12 +74,7 @@ export async function restoreLegacyHoists(
       throw new Error(`deployed dependency ${dependency} is missing from ${destination} and ${source}`)
     }
     await mkdir(dirname(destination), { recursive: true })
-    const nestedNodeModules = join(source, 'node_modules')
-    await cp(source, destination, {
-      recursive: true,
-      dereference: true,
-      filter: path => path !== nestedNodeModules && !path.startsWith(nestedNodeModules + sep),
-    })
+    await copyPackageFiles(source, destination)
     restored.push(dependency)
   }
   return restored
@@ -108,13 +93,8 @@ async function materializeDeployedLinks(appDir: string): Promise<void> {
       else await rm(binDirectory, { recursive: true, force: true })
     } else {
       const source = await realpath(remaining)
-      const nestedNodeModules = join(source, 'node_modules')
       await unlink(remaining)
-      await cp(source, remaining, {
-        recursive: true,
-        dereference: true,
-        filter: path => path !== nestedNodeModules && !path.startsWith(nestedNodeModules + sep),
-      })
+      await copyPackageFiles(source, remaining)
     }
     remaining = await findRuntimeLink(nodeModules)
   }
