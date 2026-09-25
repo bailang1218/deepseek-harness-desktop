@@ -94,7 +94,7 @@ jobs:
       - name: Build desktop installers
         run: pnpm desktop:build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/**/*
